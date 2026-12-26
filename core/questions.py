@@ -29,6 +29,9 @@ _NAMED_TESTS = [set(names.split('|')) for names in (
 )]
 
 
+_MEDICATION_WORDS = re.compile(r'\b(?:medications?|medicines?|meds|drugs?|supplements?|prescri\w+)\b', re.IGNORECASE)
+
+
 def _names(names, text):
     return any(re.search(rf'(?<![a-z0-9]){re.escape(n)}(?![a-z0-9])', text) for n in names)
 
@@ -37,9 +40,20 @@ def missing_test(question, note_text):
     """True when the question asks for a named test and the note never
     mentions it. The nearest passage is then some other lab value, and the
     generator tends to read that out."""
+    if _MEDICATION_WORDS.search(question):
+        return False   # "cholesterol medications" asks for drugs, not a lipid panel
     question, note_text = question.lower(), note_text.lower()
     asked = [names for names in _NAMED_TESTS if _names(names, question)]
     return bool(asked) and not any(_names(names, note_text) for names in asked)
+
+
+def without_missing_tests(parts, note_text):
+    """(parts the note may answer, a sentence naming the ones it cannot). A
+    half that has to be left out is said, not dropped in silence."""
+    missing = [part for part in parts if missing_test(part, note_text)]
+    kept = [part for part in parts if part not in missing]
+    said = ' '.join(f'The note does not mention this: "{part}"' for part in missing) if kept else ''
+    return kept, said
 
 
 def asks_about_drug_label(question):

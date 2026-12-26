@@ -78,8 +78,11 @@ def short_sections(text):
     parts = re.split(f'({pattern}):', text, flags=re.IGNORECASE)
     if len(parts) < 5:  # section_chunk falls back to fixed chunks below two sections
         return []
-    return [f'[{header.strip()}] {" ".join(body.split())}' for header, body in zip(parts[1::2], parts[2::2])
-            if 0 < len(body.split()) < MIN_CHUNK_WORDS]
+    # MIMIC blanks out identifying text as "___", which leaves many sections
+    # with nothing in them.
+    found = [f'[{header.strip()}] {" ".join(body.split())}' for header, body in zip(parts[1::2], parts[2::2])
+             if len(body.split()) < MIN_CHUNK_WORDS and re.search('[A-Za-z]{2}', body)]
+    return list(dict.fromkeys(found))
 
 _SENTENCE_END = re.compile(r'(?<=[.!?])\s')
 

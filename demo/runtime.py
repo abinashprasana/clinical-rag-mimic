@@ -31,9 +31,9 @@ from google.genai import types
 import config
 from agent.reflection import local_reflect
 from core import short_sections
-from core.notes import NoteDirectory, ask_which_patient, stem
+from core.notes import Choice, NoteDirectory, stem
 from core.extractive import decompose
-from core.questions import asks_about_drug_label, missing_test
+from core.questions import asks_about_drug_label, without_missing_tests
 
 log = logging.getLogger(__name__)
 
@@ -48,10 +48,14 @@ MIN_CALL_SECONDS = 10
 # calls, whose free tier caps generateContent at just 20 requests/day --
 # confirmed by hitting that exact limit during development. A public demo
 # answering anonymous visitors' questions needs a model with a free daily
-# quota built for sustained volume; gemini-flash-lite-latest's free tier
+# quota built for sustained volume; this model's free tier
 # (~1,000-1,500 requests/day as of 2026) is the right fit for that, and is
 # billed on a completely separate quota from GEMINI_MODEL.
-PUBLIC_GENERATION_MODEL = 'models/gemini-flash-lite-latest'
+#
+# A fixed version, not the gemini-flash-lite-latest alias it was measured
+# under: Google moves the alias to new models, which would change answers
+# without a deployment. Rerun evals/run_public_eval.py before moving it.
+PUBLIC_GENERATION_MODEL = 'models/gemini-3.5-flash-lite'
 
 GENERATION_SYSTEM_PROMPT = """You are a clinical assistant answering questions about hospital discharge notes \
 covering a range of clinical conditions.
@@ -106,9 +110,9 @@ _INTENT_SECTIONS = (
     (("disposition", "discharged to", "facility"), ("Discharge Disposition",)),
     (("condition", "stable", "status"), ("Discharge Condition",)),
     (("allerg",), ("Allergies",)),
-    (("lab", "result", "wbc", "creatinine", "sodium", "hemoglobin", "glucose"),
+    (("lab", "result", "wbc", "blood cell", "platelet", "potassium", "magnesium", "ejection", "creatinine", "sodium", "hemoglobin", "glucose"),
      ("Pertinent Results",)),
-    (("vital", "exam", "oxygen", "temperature", "blood pressure"),
+    (("vital", "exam", "oxygen", "temperature", "blood pressure", "heart rate", "respiratory rate"),
      ("Physical Exam",)),
     (("medical history", "past history", "chronic", "conditions"), ("Past Medical History",)),
     (("family", "relative", "mother", "father", "parent"), ("Family History",)),
@@ -185,11 +189,13 @@ def _top_passages(question: str, scores, note_id: str) -> list[dict]:
     """The best passages of one note, then up to SHORT_SECTION_SLOTS of its
     short sections, ranked by score plus the header boost core/retrieval.py
     also uses. The reported score is the plain one."""
-    asked = _tokens(question)
+    asked, requested = _tokens(question), _matching_sections(question)
 
     def rank(passage):
         header = _tokens(_section(passage['chunk_text']))
         boost = 0.15 * len(header & asked) / len(header) if header else 0.0
+        if _section(passage['chunk_text']) in requested:
+            boost = 0.15   # "blood pressure" means the exam, which never uses the words
         return -(float(scores[passage['chunk_idx']]) + boost)
 
     in_note = sorted((p for p in _passages() if str(p['hadm_id']) == note_id), key=rank)
@@ -314,8 +320,8 @@ def _result(answer, route, tool_used, citations=(), reflection=None, note_id=Non
     }
 
 
-def _quoted(best, evidence, tool_used, note_id, degraded):
-    return _result(_quote(best), 'retrieve', tool_used, evidence,
+def _quoted(best, not_mentioned, evidence, tool_used, note_id, degraded):
+    return _result(f'{_quote(best)} {not_mentioned}'.strip(), 'retrieve', tool_used, evidence,
                    {'supported': True, 'unsupported_claims': [], 'method': 'quoted from the note'},
                    note_id=note_id, degraded=degraded)
 
@@ -371,13 +377,13 @@ def run_turn(question: str, thread_id: str | None = None, note_id: str | None = 
     if note_id is None:
         choice = _directory().choose(question, similarity)
         if choice.problem:
-            return _result(ask_which_patient(choice.problem), 'clarify', 'Clarification requested', clarify=True)
+            return _result(_directory().ask(choice), 'clarify', 'Clarification requested', clarify=True)
         note_id = choice.note_id
     elif note_id not in _directory():
-        return _result(ask_which_patient('unknown'), 'clarify', 'Clarification requested', clarify=True)
+        return _result(_directory().ask(Choice(None, 'unknown')), 'clarify', 'Clarification requested', clarify=True)
 
-    note_text = _directory().text[note_id]
-    wanted = [i for i, part in enumerate(parts) if not missing_test(part, note_text)]
+    kept, not_mentioned = without_missing_tests(parts, _directory().text[note_id])
+    wanted = [i for i, part in enumerate(parts) if part in kept]
     if not wanted:
         return _result(NOT_IN_NOTES_TEXT, 'retrieve', 'The note does not mention this test',
                        reflection={'supported': True, 'unsupported_claims': []}, note_id=note_id)
@@ -399,15 +405,16 @@ def run_turn(question: str, thread_id: str | None = None, note_id: str | None = 
     best = list(best.values())
     evidence = list(found_by_id.values())
     if offline:
-        return _quoted(best, evidence, f'Retrieved {len(evidence)} fabricated evidence passages '
+        return _quoted(best, not_mentioned, evidence, f'Retrieved {len(evidence)} fabricated evidence passages '
                                            '(offline keyword fallback)', note_id, degraded=True)
 
     found = f'Retrieved {len(evidence)} passages via Gemini embeddings'
-    answer, reflection = _written_answer(client, question, evidence, deadline)
+    asked = ' '.join(kept) if not_mentioned else question
+    answer, reflection = _written_answer(client, asked, evidence, deadline)
     if answer:
-        return _result(answer, 'retrieve', f'{found}, generated by {PUBLIC_GENERATION_MODEL.removeprefix("models/")}',
+        return _result(f'{answer} {not_mentioned}'.strip(), 'retrieve', f'{found}, generated by {PUBLIC_GENERATION_MODEL.removeprefix("models/")}',
                        evidence, {**reflection, 'method': 'local faithfulness check on Gemini draft'}, note_id)
     # Never publish a draft that failed the check: quote the note instead.
     failed = reflection == 'failed'
     reason = 'generation unavailable' if failed else 'generation unsupported'
-    return _quoted(best, evidence, f'{found} ({reason}, quoted directly)', note_id, degraded=failed)
+    return _quoted(best, not_mentioned, evidence, f'{found} ({reason}, quoted directly)', note_id, degraded=failed)

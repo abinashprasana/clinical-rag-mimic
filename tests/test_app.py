@@ -376,3 +376,27 @@ def test_rendered_page_contains_no_golden_question_text():
     assert 'Golden question set' in page
     for question in load_questions(GOLDEN_FILES['demo']):
         assert question['question'] not in page
+
+
+def test_oversized_request_is_refused_before_parsing():
+    response = app_module.app.test_client().post('/ask', data=b'x' * 100_000, content_type='application/json')
+    assert response.status_code == 413
+    assert response.get_json()['error']['code'] == 'INVALID_QUESTION'
+
+
+def test_public_app_limits_how_often_one_address_asks(monkeypatch):
+    monkeypatch.setattr(app_module.config, 'PUBLIC_RATE_LIMIT', 2)
+    client = app_module.create_app(app_module.PUBLIC_RUNTIME).test_client()
+    ask = lambda ip: client.post('/ask', json={'question': 'Labs'}, headers={'x-real-ip': ip})
+    assert [ask('1.1.1.1').status_code for _ in range(3)] == [200, 200, 429]
+    assert int(ask('1.1.1.1').headers['Retry-After']) > 0
+    assert ask('2.2.2.2').status_code == 200
+
+
+def test_placeholder_secret_only_allowed_on_this_machine(monkeypatch):
+    monkeypatch.setattr(app_module.config, 'FLASK_SECRET_KEY', 'change-me-generate-a-random-value')
+    monkeypatch.setattr(app_module.config, 'FLASK_HOST', '127.0.0.1')
+    app_module._check_secret_key('local')
+    monkeypatch.setattr(app_module.config, 'FLASK_HOST', '0.0.0.0')
+    with pytest.raises(SystemExit):
+        app_module._check_secret_key('local')

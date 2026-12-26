@@ -118,6 +118,7 @@ def create_app(runtime=LOCAL_RUNTIME):
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE='Lax',
         PUBLIC_DEMO=runtime_state['public_demo'],
+        MAX_CONTENT_LENGTH=64 * 1024,   # a 4000 character question with room to spare
     )
 
     @app.after_request
@@ -149,7 +150,7 @@ def create_app(runtime=LOCAL_RUNTIME):
     @app.errorhandler(Exception)
     def handle_unexpected_error(error):
         if isinstance(error, HTTPException):
-            return error
+            return _error_response('INVALID_QUESTION', 413) if error.code == 413 else error
         app.logger.exception('Unhandled application error')
         return _error_response('INTERNAL_ERROR', 500)
 

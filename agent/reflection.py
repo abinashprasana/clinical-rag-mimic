@@ -47,6 +47,11 @@ _STOPWORDS = {
 }
 
 REFUSAL_PHRASES = ('cannot find this information',)
+# "I cannot find the blood pressure in the provided notes." A sentence that
+# goes on to say something else is not a plain refusal.
+_REFUSAL_RE = re.compile(
+    r"(?:i|the (?:provided )?(?:notes?|passages?|context)) (?:cannot|can't|could not|do(?:es)? not) "
+    r"(?:find|mention|contain|state|include|record)\b(?!.*(?:[,;]|\b(?:but|however|although|though|and)\b)).*", re.IGNORECASE)
 
 MIN_OVERLAP_RATIO = 0.4
 
@@ -70,7 +75,7 @@ _ABBREVIATIONS = {
     'respiratory': {'rr'}, 'pressure': {'bp', 'sbp', 'dbp'}, 'blood': {'bp'},
     'heart': {'hr'}, 'pulse': {'hr', 'p'}, 'oxygen': {'o', 'sat', 'spo', 'sao'},
     'saturation': {'sat', 'spo', 'sao'}, 'temperature': {'temp', 't'},
-    'white': {'wbc'}, 'hemoglobin': {'hgb', 'hb'}, 'hematocrit': {'hct'},
+    'white': {'wbc'}, 'cell': {'wbc', 'rbc'}, 'red': {'rbc'}, 'hemoglobin': {'hgb', 'hb'}, 'hematocrit': {'hct'},
     'platelets': {'plt'}, 'platelet': {'plt'}, 'potassium': {'k'}, 'sodium': {'na'},
     'chloride': {'cl'}, 'bicarbonate': {'hco', 'bicarb'}, 'creatinine': {'cr', 'creat'},
     'glucose': {'glu', 'bg'}, 'troponin': {'trop', 'tnt'}, 'magnesium': {'mg'},
@@ -191,10 +196,13 @@ def _polarity(text):
     return _content_words(outside), _content_words(' '.join(negated))
 
 
+def _is_refusal(sentence):
+    return any(p in sentence.lower() for p in REFUSAL_PHRASES) or bool(_REFUSAL_RE.fullmatch(sentence.strip()))
+
+
 def claims_of(answer):
     """The sentences of an answer that claim something, without list numbering."""
-    return [c for c in _split_claims(_without_markers(answer or ''))
-            if not any(p in c.lower() for p in REFUSAL_PHRASES)]
+    return [c for c in _split_claims(_without_markers(answer or '')) if not _is_refusal(c)]
 
 
 def _by_patient(chunks):
@@ -206,7 +214,7 @@ def _by_patient(chunks):
 
 def local_reflect(draft_answer, retrieved_chunks):
     """Returns {'supported': bool or None, 'unsupported_claims': [...]}."""
-    claims = [c for c in _split_claims(draft_answer or '') if not any(p in c.lower() for p in REFUSAL_PHRASES)]
+    claims = [c for c in _split_claims(draft_answer or '') if not _is_refusal(c)]
     if not claims:
         # A plain refusal claims nothing, so it passes; no answer at all is
         # not a check that passed.
@@ -255,10 +263,9 @@ def _unsupported(draft_answer, retrieved_chunks):
             unsupported.append(claim)
             continue
 
-        claim_words = _content_words(claim)
-        if not claim_words:
-            continue
-        if len(claim_words & context_words) / len(claim_words) < MIN_OVERLAP_RATIO:
+        claim_words = _content_words(claim) - _GENERIC_ANCHORS
+        found = {w for w in claim_words if w in context_words or _ABBREVIATIONS.get(w, set()) & context_token_set}
+        if claim_words and len(found) / len(claim_words) < MIN_OVERLAP_RATIO:
             unsupported.append(claim)
             continue
 

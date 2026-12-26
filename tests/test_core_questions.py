@@ -2,6 +2,7 @@
 import numpy as np
 import pytest
 
+from core.chunking import short_sections
 from core.drugs import find_drugs, ingredients
 from core.notes import NoteDirectory
 from core.extractive import admission_medications, hospital_course_first
@@ -37,6 +38,7 @@ def test_named_test_missing_from_the_note():
     assert missing_test('What did the MRI show?', note)
     assert not missing_test('What was the troponin?', note)      # "trop"
     assert not missing_test('What did the CT show?', note)
+    assert not missing_test('Which cholesterol medications was the patient given?', note)
     assert not missing_test('What was the blood sugar?', note)   # not an exact name, so no opinion
 
 
@@ -72,6 +74,9 @@ NOTES = NoteDirectory(
     ('What was the stroke patient discharged on?', None, 'unknown'),     # only "stroke risk" in a plan
     ('What was the diagnosis of the 33 year old?', None, 'unknown'),
     ('What happened in admission 9999999?', None, 'unknown'),
+    ('What was the 59 year old with a stroke given?', None, 'unknown'),   # the age alone is not enough
+    ('What was the 59 year old given?', '1000001', None),
+    ('Is the man with COPD a smoker?', '1000001', None),
     ('Compare the COPD patient and the heart failure patient', None, 'several'),
 ])
 def test_choosing_a_patient(question, note, problem):
@@ -85,6 +90,33 @@ def test_two_fitting_notes_need_a_clear_winner():
     assert NOTES.choose(question, lambda: {'1000002': 0.600, '1000003': 0.599}).problem == 'close'
 
 
+def notes_like_mimic(n):
+    chunks = [f'[History of Present Illness] A ___ year old with pneumonia{" and gout" * (i == 0)}.' for i in range(n)]
+    return NoteDirectory(chunks, [{'subject_id': i, 'hadm_id': 1000 + i} for i in range(n)])
+
+
+def test_patient_admitted_for_a_condition_comes_before_one_who_also_has_it():
+    notes = NoteDirectory(
+        ['[Discharge Diagnosis] Heart failure. Atrial fibrillation.', '[Discharge Diagnosis] New atrial fibrillation.'],
+        [{'subject_id': 1, 'hadm_id': 1000001}, {'subject_id': 2, 'hadm_id': 1000002}])
+    question = 'What was the atrial fibrillation patient given?'
+    assert notes.choose(question, lambda: {'1000001': 0.9, '1000002': 0.1}).note_id == '1000002'
+
+
+def test_similarity_never_picks_one_of_many():
+    notes = notes_like_mimic(20)
+    choice = notes.choose('What was the pneumonia patient given?', lambda: pytest.fail('guessed by similarity'))
+    assert choice.problem == 'close' and '20 patients fit' in notes.ask(choice)
+    assert notes.choose('What was the patient with pneumonia and gout given?', dict).note_id == '1000'
+
+
+def test_blanked_out_ages_are_not_held_against_a_note():
+    notes = notes_like_mimic(20)
+    assert notes.choose('What was the 68 year old with pneumonia and gout given?', dict).note_id == '1000'
+    vague = notes.choose('What was the 68 year old given?', dict)
+    assert vague.problem == 'vague' and 'year old' not in notes.ask(vague)
+
+
 def test_short_sections_round_trip(tmp_path):
     path = str(tmp_path / 'short.pkl')
     assert load(path, 10) is None   # an older index without the file still works
@@ -93,6 +125,11 @@ def test_short_sections_round_trip(tmp_path):
     (i, score), = short.candidates('7', np.array([0.6, 0.8], dtype='float32'))
     assert score == pytest.approx(1.0) and short.result(i, score)['chunk_idx'] == 10
     assert short.candidates('8', np.zeros(2)) == []
+
+
+def test_blank_sections_are_left_out():
+    text = 'Allergies:\nNKDA\nFamily History:\n___\nSocial History:\n___.\nChief Complaint:\nCough\nChief Complaint:\nCough\n'
+    assert short_sections(text) == ['[Allergies] NKDA', '[Chief Complaint] Cough']
 
 
 def test_rate_limiter():

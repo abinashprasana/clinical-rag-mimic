@@ -27,7 +27,7 @@ _END = (r"(?=\s+(?:have|has|had|did|does|do|was|were|is|are|be|on|take|takes|tak
         r"|follow|bring|drink|smoke|documented|started|continued|grow|avoid|and (?:which|what|how|when|where|why|who|the)"
         r"|or the)\b|[,;?.]|$)")
 _PATIENT = re.compile(
-    r"\b(?:the|an?|this|that)\s+((?:(?!(?:the|an?)\b)[\w/-]+\s+){0,6}?)(?:patients?\b(?:'s?)?|years?[\s-]old\b)"
+    r"\b(?:the|an?|this|that)\s+((?:(?!(?:the|an?)\b)[\w/-]+\s+){0,6}?)(?:(?:patient|man|woman|gentleman|lady)s?\b(?:'s?)?|years?[\s-]old\b)"
     r"(?:\s+(?:patient\s+)?((?:(?:newly\s+)?diagnosed\s+with|admitted\s+(?:with|for)|treated\s+for|with|who|whose)\s+.+?)" + _END + ')?',
     re.IGNORECASE)
 
@@ -52,7 +52,11 @@ family social pain fever stable home day days week weeks after before during sta
 '''.split())
 
 
+_IRREGULAR = {'fell': 'fall', 'fallen': 'fall', 'bled': 'bleed', 'broke': 'break', 'broken': 'break'}
+
+
 def stem(word):
+    word = _IRREGULAR.get(word, word)
     return re.sub(r'(?:ing|ed|es|s|ic|e)$', '', word) if len(word) > 4 else word
 
 
@@ -63,6 +67,11 @@ def _words(text):
     return {stem(w) for w in raw + spelled if w not in _GENERIC and (len(w) > 2 or w in _ABBREVIATIONS)}
 
 
+# Most notes a description may fit equally well and still be settled by
+# similarity.
+MAX_TIED = 3
+
+
 @dataclass
 class Choice:
     """The admission a question is about, or why there isn't one: 'vague' (it
@@ -70,11 +79,12 @@ class Choice:
     'several' (it names more than one patient)."""
     note_id: str | None
     problem: str | None = None
+    fitting: int = 0   # how many admissions the description fits, for 'close'
 
 
 class NoteDirectory:
     def __init__(self, chunks, provenance):
-        identity, titles, whole = {}, {}, {}
+        identity, titles, whole, primary = {}, {}, {}, {}
         self.subjects = {}
         for chunk, source in zip(chunks, provenance):
             note_id = str(source['hadm_id'])
@@ -86,7 +96,10 @@ class NoteDirectory:
                 identity.setdefault(note_id, []).append(body)
             if section in _TITLE_SECTIONS:
                 titles.setdefault(note_id, []).append(body)
+            if section == 'discharge diagnosis':
+                primary.setdefault(note_id, re.split(r'(?<=[.;])\s|\bsecondary\b', body, maxsplit=1, flags=re.IGNORECASE)[0])
         self.text = {note_id: ' '.join(bodies) for note_id, bodies in whole.items()}
+        self.primary = {note_id: _words(body) for note_id, body in primary.items()}
         self.words, self.ages, self.titles = {}, {}, {}
         for note_id, bodies in whole.items():
             text = ' '.join(identity.get(note_id, bodies))
@@ -100,31 +113,40 @@ class NoteDirectory:
         return str(note_id) in self.words
 
     def _fitting(self, phrase):
-        """Notes a patient description fits: the same age, and at least half
-        of its content words. None when the phrase describes nobody."""
+        """{note id: how many of the description's words it has} for the notes
+        a patient description fits. None when the phrase describes nobody.
+
+        With an age that matches, one word of the description has to fit too;
+        without one, at least half do. Notes with no readable age (MIMIC
+        blanks them out) are judged on the description alone."""
         age = _AGE.search(phrase)
         described = _words(_AGE.sub(' ', phrase))
-        if not age and not described:
+        if not described and not (age and any(self.ages.values())):
             return None
-        return {
-            note_id for note_id, words in self.words.items()
-            if (not age or int(age.group(1)) in self.ages[note_id])
-            and (not described or len(described & words) * 2 >= len(described) or bool(age and self.ages[note_id]))
-        }
+        fits = {}
+        for note_id, words in self.words.items():
+            shared, ages = len(described & words), self.ages[note_id]
+            if age and ages:
+                if int(age.group(1)) in ages and (shared or not described):
+                    fits[note_id] = shared
+            elif described and shared * 2 >= len(described):
+                fits[note_id] = shared
+        return fits
 
     def _by_condition(self, question):
-        """The one note whose complaint and diagnosis share the most words
-        with a question that names a condition but no patient ("What
-        triggered the COPD exacerbation?")."""
+        """The note a question means when it names a condition but no patient
+        ("What triggered the COPD exacerbation?"): the one whose complaint
+        and diagnosis share at least two words with it, and twice as many as
+        any other note's."""
         asked = _words(question)
-        shared = {note_id: len(asked & title) for note_id, title in self.titles.items()}
-        best = max(shared.values(), default=0)
-        notes = {note_id for note_id, n in shared.items() if n == best}
-        return notes if best >= 2 and len(notes) == 1 else None
+        ranked = sorted(((len(asked & title), note_id) for note_id, title in self.titles.items()), reverse=True)
+        (most, note_id), runner_up = ranked[0], ranked[1][0] if len(ranked) > 1 else 0
+        return {note_id: most} if most >= max(2, 2 * runner_up) else None
 
     def choose(self, question, scores):
-        """scores() returns {note id: similarity to the question}; it is only
-        called when the wording leaves more than one note."""
+        """scores() returns {note id: similarity to the question}. It only
+        breaks ties between a few equally good fits: among hundreds of
+        pneumonia patients the most similar note is still a guess."""
         ids = _ID.findall(question)
         if ids:
             notes = set().union(*(self.subjects.get(i, {i} & self.words.keys()) for i in ids))
@@ -141,26 +163,38 @@ class NoteDirectory:
             fits = [by_condition]
         if not all(fits):
             return Choice(None, 'unknown')
-        candidates = set.intersection(*fits)
-        if not candidates:
+        together = set.intersection(*(set(f) for f in fits))
+        if not together:
             return Choice(None, 'several')
-        if len(candidates) == 1:
-            return Choice(candidates.pop())
+        total = {note_id: sum(f[note_id] for f in fits) for note_id in together}
+        best = [note_id for note_id, n in total.items() if n == max(total.values())]
+        if len(best) > 1:
+            # "The atrial fibrillation patient" is the one admitted for it, not
+            # one who also has it.
+            described = _words(' '.join(m.group(0) for m in _PATIENT.finditer(_AGE.sub(' ', question))))
+            admitted_for = [n for n in best if described and described <= self.primary.get(n, set())]
+            best = admitted_for or best
+        if len(best) == 1:
+            return Choice(best[0])
+        if len(best) > MAX_TIED:
+            return Choice(None, 'close', len(best))
 
         similarity = scores()
-        ranked = sorted(candidates, key=lambda n: -similarity.get(n, -1.0))
+        ranked = sorted(best, key=lambda n: -similarity.get(n, -1.0))
         if similarity.get(ranked[0], -1.0) - similarity.get(ranked[1], -1.0) < config.NOTE_MATCH_MARGIN:
-            return Choice(None, 'close')
+            return Choice(None, 'close', len(best))
         return Choice(ranked[0])
+
+    def ask(self, choice):
+        """The question back to the user when choose() found no one."""
+        hint = ('an age, a condition or an admission ID, for example "the 68 year old with pneumonia"'
+                if any(self.ages.values()) else 'an admission ID, or more of what the patient came in with')
+        return f"{_ASK[choice.problem].format(n=choice.fitting)} Add {hint}."
 
 
 _ASK = {
     'vague': 'Which patient do you mean?',
     'unknown': 'I could not find a patient who fits that description. Which patient do you mean?',
-    'close': 'More than one patient fits that description. Which one do you mean?',
+    'close': '{n} patients fit that description. Which one do you mean?',
     'several': 'I answer about one patient at a time. Which patient should I start with?',
 }
-
-
-def ask_which_patient(problem):
-    return f'{_ASK[problem]} Add an age, a condition or an admission ID, for example "the 68 year old with pneumonia".'

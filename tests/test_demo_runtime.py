@@ -148,6 +148,17 @@ def test_missing_test_is_refused_without_generating(force_offline):
     assert result['final_answer'] == demo_runtime.NOT_IN_NOTES_TEXT and not result['citations']
 
 
+def test_missing_half_is_said_and_the_other_half_answered(monkeypatch):
+    client, asked = _FakeClient('The patient had pneumonia.'), []
+    generate = client.generate_content
+    client.generate_content = lambda **kw: asked.append(kw['contents']) or generate(**kw)
+    monkeypatch.setattr(demo_runtime, 'get_client', lambda: client)
+    result = run_turn('What was the hemoglobin A1c of the pneumonia patient, and what was the sodium?')
+    assert result['final_answer'].startswith('The patient had pneumonia.')
+    assert 'does not mention this' in result['final_answer'] and 'A1c' in result['final_answer']
+    assert 'A1c' not in asked[0].split('Question:')[1]
+
+
 def test_both_halves_of_a_question_are_retrieved(force_offline):
     result = run_turn('What is the drug allergy of the pneumonia patient, and what follow-up was arranged?')
     sections = {c['chunk_text'].split(']')[0] for c in result['citations']}

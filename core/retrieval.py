@@ -77,10 +77,10 @@ def _embed(question, model):
     faiss.normalize_L2(query_vec)
     return query_vec
 
-def score_notes(question, model, index, provenance, depth=200):
-    """{admission id: similarity of its closest passage}, over the depth
-    closest passages, for choosing which note a question is about."""
-    scores, indices = index.search(_embed(question, model), min(depth, len(provenance)))
+def score_notes(question, model, index, provenance):
+    """{admission id: similarity of its closest passage}, for choosing which
+    note a question is about."""
+    scores, indices = index.search(_embed(question, model), len(provenance))
     best = {}
     for score, i in zip(scores[0], indices[0]):
         if i >= 0:

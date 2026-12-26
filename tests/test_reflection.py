@@ -59,6 +59,22 @@ def test_drug_missing_from_the_passages_is_caught():
     assert local_reflect('Discharged on Lasix 40 mg daily.', note)['supported'] is True   # a brand of furosemide
 
 
+def test_lab_named_in_words_matches_its_abbreviation():
+    note = ['[Pertinent Results] Urinalysis with nitrites, WBC 12.0, creatinine 0.8.']
+    assert local_reflect('The white blood cell count was WBC 12.0.', note)['supported'] is True
+    assert local_reflect('The white blood cell count was 12.0.', note)['supported'] is True
+    assert local_reflect('The white blood cell count was 0.8.', note)['supported'] is False
+
+
+def test_partial_refusal_is_not_a_claim():
+    note = ['[Discharge Instructions] Contact your doctor if your blood sugar is above 300.']
+    said = 'I cannot find the blood pressure in the provided notes.'
+    assert local_reflect(f'{said} Contact the doctor if the blood sugar is above 300.', note)['supported'] is True
+    assert local_reflect(f'{said} Contact the doctor if the blood sugar is above 500.', note)['supported'] is False
+    joined = 'I cannot find the blood pressure in the provided notes, but the patient takes morphine 500 mg.'
+    assert local_reflect(joined, note)['supported'] is False
+
+
 def test_side_or_trend_cannot_be_reversed():
     note = ['[Discharge Diagnosis] Cellulitis of the left leg, improved on antibiotics.']
     assert local_reflect('Cellulitis of the left leg improved.', note)['supported'] is True

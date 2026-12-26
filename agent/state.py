@@ -30,6 +30,7 @@ class AgentState(TypedDict, total=False):
     note_id: Optional[str]                     # admission this answer comes from
     retrieved_chunks: list[RetrievedChunk]
     part_evidence: list                        # [(question part, chunks)] in hybrid answer mode
+    not_mentioned: str                          # sentence naming a part the note cannot answer
     fda_result: Optional[dict]
     draft_answer: Optional[str]
     reflection: Optional[Reflection]

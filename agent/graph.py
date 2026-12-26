@@ -31,8 +31,8 @@ from agent import llm, verifier
 from core.drugs import first_drug
 from core.extractive import decompose, hybrid_answer, quoted_answer
 from core.generation import generate_answer, is_answerable
-from core.notes import NoteDirectory, ask_which_patient
-from core.questions import asks_about_drug_label, missing_test
+from core.notes import NoteDirectory
+from core.questions import asks_about_drug_label, without_missing_tests
 from core.retrieval import retrieve_chunks, score_notes
 import config
 
@@ -97,7 +97,7 @@ def make_select_note_node(embedding_model, faiss_index, provenance, directory):
             return {'note_id': choice.note_id}
         if choice.problem == 'vague' and state.get('active_note'):
             return {'note_id': state['active_note']}
-        return {'route': 'clarify', 'clarification_question': ask_which_patient(choice.problem)}
+        return {'route': 'clarify', 'clarification_question': directory.ask(choice)}
     return select_note_node
 
 
@@ -108,7 +108,7 @@ def make_retrieve_node(embedding_model, faiss_index, chunks, provenance, directo
         # for a test the note never mentions has no evidence to retrieve.
         parts = decompose(state['question']) if config.ANSWER_MODE == 'hybrid' else [state['question']]
         note_text = directory.text.get(state['note_id'], '')
-        parts = [part for part in parts if not missing_test(part, note_text)]
+        parts, not_mentioned = without_missing_tests(parts, note_text)
         part_evidence = [
             (part, retrieve_chunks(part, embedding_model, faiss_index, chunks, provenance,
                                    k=config.DEFAULT_TOP_K, note_filter=state['note_id'], short=short))
@@ -118,7 +118,7 @@ def make_retrieve_node(embedding_model, faiss_index, chunks, provenance, directo
         for _, part_chunks in part_evidence:
             for chunk in part_chunks:
                 merged.setdefault(chunk['chunk_idx'], chunk)
-        return {'part_evidence': part_evidence, 'retrieved_chunks': list(merged.values())}
+        return {'not_mentioned': not_mentioned, 'part_evidence': part_evidence, 'retrieved_chunks': list(merged.values())}
     return retrieve_node
 
 
@@ -212,7 +212,7 @@ def respond_node(state: AgentState) -> AgentState:
     elif (state.get('reflection') or {}).get('supported') is False:
         update['final_answer'] = REFUSAL_TEXT
     else:
-        update['final_answer'] = state.get('draft_answer')
+        update['final_answer'] = ' '.join(filter(None, [state.get('draft_answer'), state.get('not_mentioned')]))
     return update
 
 
