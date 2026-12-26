@@ -83,6 +83,9 @@ EXTRACTIVE_THRESHOLD = float(os.getenv('EXTRACTIVE_THRESHOLD', -7.0))
 # Cross encoder score a passage sentence needs before it is quoted in place of
 # a draft that failed the faithfulness check; below it the agent refuses.
 QUOTE_THRESHOLD = float(os.getenv('QUOTE_THRESHOLD', 0.0))
+# Support score below which the local verifier (agent/verifier.py) rejects a
+# sentence; 0 switches it off and leaves the rules alone. Chosen on dev.
+VERIFIER_THRESHOLD = float(os.getenv('VERIFIER_THRESHOLD', 0.5))
 ANSWERABILITY_JUDGE_MODEL = os.getenv('ANSWERABILITY_JUDGE_MODEL', 'google/flan-t5-large')
 EXTRACTIVE_TOP_CHUNKS = int(os.getenv('EXTRACTIVE_TOP_CHUNKS', 2))
 # flan-t5's encoder truncates at 512 tokens regardless of model size (base or

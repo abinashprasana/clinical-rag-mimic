@@ -15,6 +15,33 @@ _ADVICE_WORDS = re.compile(
     r'\bshould (?:i|we|he|she|they)\b|\bcan i\b|\brecommend(?: me)? an? (?:medication|drug|dose)', re.IGNORECASE)
 
 
+# Tests and studies that go by one name or a few. A paraphrase such as "blood
+# sugar" is left out on purpose: absence only means something for an exact name.
+_NAMED_TESTS = [set(names.split('|')) for names in (
+    'a1c|hba1c|glycated hemoglobin', 'troponin|trop|tnt', 'inr', 'lactate|lactic acid', 'procalcitonin', 'ferritin',
+    'ldl', 'hdl', 'triglycerides', 'cholesterol', 'tsh|thyroid stimulating', 'bnp|probnp|natriuretic', 'd-dimer',
+    'crp|c-reactive', 'esr|sedimentation', 'lipase', 'amylase', 'bilirubin|tbili', 'alt|sgpt', 'ast|sgot', 'albumin',
+    'ammonia', 'vitamin b12|b12', 'folate', 'psa', 'cortisol', 'fibrinogen', 'fev1|spirometry|pulmonary function',
+    'colonoscopy', 'endoscopy|egd', 'bronchoscopy', 'echocardiogram|echo|tte|tee', 'mri|magnetic resonance',
+    'ct|cat scan|computed tomography', 'ultrasound|sonogram', 'biopsy|pathology', 'eeg', 'lumbar puncture|csf',
+    'stress test', 'sleep study|polysomnography', 'bone density|dexa', 'mammogram', 'angiogram|angiography|catheterization',
+    'platelet|platelets|plt', 'magnesium|mg', 'phosphate|phos', 'calcium|ca',
+)]
+
+
+def _names(names, text):
+    return any(re.search(rf'(?<![a-z0-9]){re.escape(n)}(?![a-z0-9])', text) for n in names)
+
+
+def missing_test(question, note_text):
+    """True when the question asks for a named test and the note never
+    mentions it. The nearest passage is then some other lab value, and the
+    generator tends to read that out."""
+    question, note_text = question.lower(), note_text.lower()
+    asked = [names for names in _NAMED_TESTS if _names(names, question)]
+    return bool(asked) and not any(_names(names, note_text) for names in asked)
+
+
 def asks_about_drug_label(question):
     """True for a general drug question ("usual dose of apixaban"), False when
     the dose asked for is one recorded in a note ("what dose of furosemide was

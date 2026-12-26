@@ -26,13 +26,13 @@ from langgraph.graph import StateGraph, END
 
 from agent.state import AgentState
 from agent.tools import fda_label_tool
-from agent.reflection import local_reflect
-from agent import llm
+from agent.reflection import claims_of, local_reflect
+from agent import llm, verifier
 from core.drugs import first_drug
 from core.extractive import decompose, hybrid_answer, quoted_answer
 from core.generation import generate_answer, is_answerable
 from core.notes import NoteDirectory, ask_which_patient
-from core.questions import asks_about_drug_label
+from core.questions import asks_about_drug_label, missing_test
 from core.retrieval import retrieve_chunks, score_notes
 import config
 
@@ -101,11 +101,14 @@ def make_select_note_node(embedding_model, faiss_index, provenance, directory):
     return select_note_node
 
 
-def make_retrieve_node(embedding_model, faiss_index, chunks, provenance, short=None):
+def make_retrieve_node(embedding_model, faiss_index, chunks, provenance, directory, short=None):
     def retrieve_node(state: AgentState) -> AgentState:
         # Retrieve each part of a two-part question on its own; cite the
-        # union of their passages, best first, without repeats.
+        # union of their passages, best first, without repeats. A part asking
+        # for a test the note never mentions has no evidence to retrieve.
         parts = decompose(state['question']) if config.ANSWER_MODE == 'hybrid' else [state['question']]
+        note_text = directory.text.get(state['note_id'], '')
+        parts = [part for part in parts if not missing_test(part, note_text)]
         part_evidence = [
             (part, retrieve_chunks(part, embedding_model, faiss_index, chunks, provenance,
                                    k=config.DEFAULT_TOP_K, note_filter=state['note_id'], short=short))
@@ -161,11 +164,15 @@ _reflection_observers = []
 
 
 def reflect_node(state: AgentState) -> AgentState:
-    """Local faithfulness check (agent/reflection.py). A rejected draft gives
-    way to the passage sentence that best answers the question, if one is
+    """Local faithfulness check: the rules in agent/reflection.py, then
+    agent/verifier.py on what they pass. A rejected draft gives way to the passage sentence that best answers the question, if one is
     close enough, and otherwise to a refusal in respond_node."""
     draft = state.get('draft_answer')
-    reflection = local_reflect(draft, state.get('retrieved_chunks', []))
+    passages = state.get('retrieved_chunks', [])
+    reflection = local_reflect(draft, passages)
+    if reflection['supported'] and passages:
+        rejected = verifier.unsupported(claims_of(draft), [p['chunk_text'] for p in passages])
+        reflection = {'supported': not rejected, 'unsupported_claims': rejected}
     for observer in _reflection_observers:
         observer(state['question'], draft,
                  {**reflection, 'unsupported_claims': list(reflection['unsupported_claims'])}, 1)
@@ -223,7 +230,7 @@ def build_graph(embedding_model, faiss_index, chunks, provenance, local_generato
     graph = StateGraph(AgentState)
     graph.add_node('route', route_node)
     graph.add_node('select_note', make_select_note_node(embedding_model, faiss_index, provenance, directory))
-    graph.add_node('retrieve', make_retrieve_node(embedding_model, faiss_index, chunks, provenance, short))
+    graph.add_node('retrieve', make_retrieve_node(embedding_model, faiss_index, chunks, provenance, directory, short))
     graph.add_node('dosage', dosage_node)
     graph.add_node('about', about_node)
     graph.add_node('clarify', clarify_node)

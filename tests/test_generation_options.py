@@ -43,6 +43,7 @@ def run(monkeypatch, check, reply, top_k=2):
     monkeypatch.setattr(config, 'ANSWER_MODE', 'generative')
     monkeypatch.setattr(config, 'ANSWERABILITY_CHECK', check)
     monkeypatch.setattr(config, 'GENERATION_TOP_K', top_k)
+    monkeypatch.setattr(graph.config, 'VERIFIER_THRESHOLD', 0)
     monkeypatch.setattr(graph, 'retrieve_chunks', lambda *a, **k: CHUNKS)
     monkeypatch.setattr(graph, 'is_answerable', lambda q, passages, gen: reply)
 

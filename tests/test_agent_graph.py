@@ -24,6 +24,7 @@ def agent(monkeypatch):
     monkeypatch.setattr(graph, 'generate_answer', lambda *a: pytest.fail('generator called directly'))
     monkeypatch.setattr(graph, 'fda_label_tool', lambda name: None)
     monkeypatch.setattr(graph, 'quoted_answer', lambda evidence: None)
+    monkeypatch.setattr(graph.verifier, 'support', lambda passages, claims: [1.0] * len(claims))
 
     def retrieve(question, model, index, chunks, provenance, k, note_filter, short):
         return [{'chunk_text': c, 'chunk_idx': i, 'score': 0.5, **p}
@@ -153,3 +154,19 @@ def test_oldest_conversation_is_forgotten_first(agent, monkeypatch):
     for thread in 'abc':
         agent.ask('What was the pneumonia patient discharged on?', thread=thread)
     assert list(graph._sessions) == ['b', 'c']
+
+
+def test_verifier_can_reject_what_the_rules_pass_but_not_a_quote(agent, monkeypatch):
+    checked = []
+    monkeypatch.setattr(graph.verifier, 'support',
+                        lambda passages, claims: checked.extend(claims) or [0.1] * len(claims))
+    question = 'What was the pneumonia patient discharged on?'
+    assert agent.ask(question, 'Levofloxacin 750 mg PO daily.')['reflection']['supported'] is True
+    assert checked == []
+    state = agent.ask(question, 'Discharged on levofloxacin 750 mg daily.')
+    assert checked and state['final_answer'] == graph.REFUSAL_TEXT
+
+
+def test_answers_still_work_without_the_verifier(agent, monkeypatch):
+    monkeypatch.setattr(graph.verifier, 'support', lambda passages, claims: None)
+    assert agent.ask('What was the pneumonia patient discharged on?')['reflection']['supported'] is True

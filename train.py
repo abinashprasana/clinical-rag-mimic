@@ -1,6 +1,7 @@
 import core.data as data
 import core.chunking as chunking
 import core.embeddings as embeddings
+import core.build_short_sections as build_short_sections
 import core.evaluation as evaluation
 
 def main():
@@ -14,6 +15,7 @@ def main():
     
     print("\n--- Step 3: Embeddings & FAISS Index ---")
     embeddings.main()
+    build_short_sections.main()
     
     print("\n--- Step 4: Evaluation ---")
     evaluation.main()

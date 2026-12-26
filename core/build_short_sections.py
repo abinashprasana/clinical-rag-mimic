@@ -1,9 +1,10 @@
-"""Builds OUTPUT_DIR/short_sections.pkl for the local index, leaving the main
+"""Builds outputs/short_sections.pkl for the local index, leaving the main
 index files as they are. Runs offline on this machine.
 
     python -m core.build_short_sections
 
-Run it once after core.embeddings. The demo index builds its own in
+train.py runs it after core.embeddings; run it by hand to add short sections
+to an existing index. The demo index builds its own in
 demo/build_index.py.
 """
 import os
@@ -17,10 +18,12 @@ from core import short_sections
 from core.chunking import contextual_texts, short_sections as sections_of
 from core.embeddings import build_provenance
 
+OUTPUT_DIR = 'outputs'   # where core.data and core.embeddings write
+
 
 def main():
-    notes = pd.read_pickle(os.path.join(config.OUTPUT_DIR, 'df_notes_pp.pkl'))
-    with open(os.path.join(config.OUTPUT_DIR, 'chunks_data.pkl'), 'rb') as f:
+    notes = pd.read_pickle(os.path.join(OUTPUT_DIR, 'df_notes_pp.pkl'))
+    with open(os.path.join(OUTPUT_DIR, 'chunks_data.pkl'), 'rb') as f:
         main_index = pickle.load(f)
     indexed = {p['hadm_id'] for p in main_index['provenance']}
 
@@ -37,7 +40,7 @@ def main():
     texts = contextual_texts(main_index['chunks'] + chunks, main_index['provenance'] + provenance)
     vectors = SentenceTransformer(config.EMBEDDING_MODEL).encode(
         texts[len(main_index['chunks']):], batch_size=config.EMBEDDING_BATCH_SIZE, show_progress_bar=True)
-    path = os.path.join(config.OUTPUT_DIR, short_sections.FILENAME)
+    path = os.path.join(OUTPUT_DIR, short_sections.FILENAME)
     short_sections.save(path, chunks, provenance, vectors)
     print(f'Wrote {path}.')
 

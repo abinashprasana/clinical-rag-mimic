@@ -143,6 +143,17 @@ def test_rejected_draft_is_replaced_by_a_quote(monkeypatch):
     assert result['degraded'] is False
 
 
+def test_missing_test_is_refused_without_generating(force_offline):
+    result = run_turn('What was the hemoglobin A1c of the pneumonia patient?')
+    assert result['final_answer'] == demo_runtime.NOT_IN_NOTES_TEXT and not result['citations']
+
+
+def test_both_halves_of_a_question_are_retrieved(force_offline):
+    result = run_turn('What is the drug allergy of the pneumonia patient, and what follow-up was arranged?')
+    sections = {c['chunk_text'].split(']')[0] for c in result['citations']}
+    assert {'[Allergies', '[Followup Instructions'} <= sections
+
+
 def test_no_gemini_call_starts_without_enough_time(monkeypatch):
     client = _FakeClient('unused')
     client.embed_content = client.generate_content = lambda **_: pytest.fail('called Gemini')

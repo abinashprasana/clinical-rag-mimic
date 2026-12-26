@@ -86,6 +86,7 @@ class NoteDirectory:
                 identity.setdefault(note_id, []).append(body)
             if section in _TITLE_SECTIONS:
                 titles.setdefault(note_id, []).append(body)
+        self.text = {note_id: ' '.join(bodies) for note_id, bodies in whole.items()}
         self.words, self.ages, self.titles = {}, {}, {}
         for note_id, bodies in whole.items():
             text = ' '.join(identity.get(note_id, bodies))

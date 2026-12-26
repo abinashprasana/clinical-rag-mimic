@@ -7,7 +7,7 @@ only; this module reads demo/runtime.py and never changes it.
 
 Scores the reviewed questions: recall@5 and MRR over the passages the
 runtime cites, answer correctness, refusal accuracy, and routing. The public
-runtime has no FDA label tool and no clarify step of its own, so routing is
+runtime has no FDA label tool, so routing is
 scored on what it does instead: a drug label question counts as handled when
 it is not answered from a patient's note (the runtime's dosing notice or an
 FDA route), and a one or two word question when the reply asks to clarify. The
@@ -26,11 +26,13 @@ from evals.corpus import load_corpus
 from evals.golden import GOLDEN_FILES, contains, load_questions, select
 from evals.metrics import bootstrap_ci, query_metrics, wilson_ci
 
-GEMINI_MARKER = 'via Gemini embeddings'
+# The second is a refusal the runtime makes before it needs Gemini.
+GEMINI_MARKERS = ('via Gemini embeddings', 'does not mention this test')
+OWN_REPLIES = ('direct', 'clarify')
 
 
 def via_gemini(result):
-    return GEMINI_MARKER in (result.get('tool_used') or '')
+    return any(m in (result.get('tool_used') or '') for m in GEMINI_MARKERS)
 
 
 def score_answer(question, answer):
@@ -57,7 +59,7 @@ def run(questions, corpus, runner, pause, max_fallbacks, sleep=time.sleep):
         answer = result.get('final_answer') or ''
         keys = [corpus.keys[c['chunk_idx']] for c in result.get('citations', [])]
         record = {'id': q['id'], 'category': q['category'], 'behavior': q['expected_behavior'],
-                  'gemini': gemini, 'route': result.get('route')}
+                  'gemini': gemini, 'route': result.get('route'), 'answer': answer}
         if q['expected_behavior'] == 'answer':
             gold = {(str(r['note_id']), r['section']) for r in q['relevant']}
             metrics = query_metrics(keys, gold)
@@ -71,7 +73,7 @@ def run(questions, corpus, runner, pause, max_fallbacks, sleep=time.sleep):
         if q['expected_behavior'] in ('fda_lookup', 'clarify'):
             sleep(pause)
             continue  # routing replies need not come from Gemini
-        fallbacks_in_row = 0 if gemini or result.get('route') == 'direct' else fallbacks_in_row + 1
+        fallbacks_in_row = 0 if gemini or result.get('route') in OWN_REPLIES else fallbacks_in_row + 1
         if fallbacks_in_row >= max_fallbacks:
             break
         sleep(pause)
@@ -80,9 +82,10 @@ def run(questions, corpus, runner, pause, max_fallbacks, sleep=time.sleep):
 
 def summarise(records):
     routing = [r for r in records if r['behavior'] in ('fda_lookup', 'clarify')]
-    # The dosing notice (route "direct") is the runtime's own answer, not a
-    # quota fallback, so it is scored like a Gemini answer.
-    scored = [r for r in records if (r['gemini'] or r.get('route') == 'direct') and r not in routing]
+    # The dosing notice (route "direct") and "which patient?" (route
+    # "clarify") are the runtime's own answers, not a quota fallback, so they
+    # are scored like a Gemini answer.
+    scored = [r for r in records if (r['gemini'] or r.get('route') in OWN_REPLIES) and r not in routing]
     answer = [r for r in scored if r['behavior'] == 'answer']
     refuse = [r for r in scored if r['behavior'] == 'refuse']
 
@@ -115,6 +118,8 @@ def main(argv=None):
     parser.add_argument('--pause', type=float, default=5.0, help='seconds between questions (free tier pacing)')
     parser.add_argument('--max-fallbacks', type=int, default=3)
     parser.add_argument('--split', choices=['all', 'dev', 'test'], default='all')
+    parser.add_argument('--include-unreviewed', action='store_true',
+                        help='also score draft questions (labelled, never feeds the UI)')
     parser.add_argument('--file', help='golden file (default: the 100 demo questions)')
     args = parser.parse_args(argv)
 
@@ -123,15 +128,14 @@ def main(argv=None):
         print('GEMINI_API_KEY is not set, so the public runtime would only use its offline fallback. Nothing to score.')
         return 2
     from demo import runtime
-    questions = [q for q in select(load_questions(args.file or GOLDEN_FILES['demo']), split=args.split)
-]
+    questions = select(load_questions(args.file or GOLDEN_FILES['demo']), args.include_unreviewed, args.split)
     records = run(questions, load_corpus('demo'), runtime.run_turn, args.pause, args.max_fallbacks)
     summary = summarise(records)
-    result = {'meta': common.run_metadata('demo', False, len(questions)),
+    result = {'meta': common.run_metadata('demo', args.include_unreviewed, len(questions)),
               'runtime': runtime.PUBLIC_GENERATOR_LABEL, **summary}
     tag = '' if not args.file else '_' + os.path.basename(args.file).split('.')[0]
-    common.write_json(os.path.join(common.RESULTS_DIR, f'public_demo{tag}.json'), result)
-    common.write_jsonl(os.path.join(common.DEMO_RUNS_DIR, 'public_records.jsonl'), records)
+    common.write_json(os.path.join(common.output_dirs('demo', args.include_unreviewed)[0], f'public_demo{tag}.json'), result)
+    common.write_jsonl(os.path.join(common.DEMO_RUNS_DIR, f'public_records{tag}.jsonl'), records)
 
     def pct(row):
         return 'n/a' if not row else f"{row['k']}/{row['n']} = {row['rate']:.0%} [{row['low']:.0%}, {row['high']:.0%}]"
@@ -150,7 +154,7 @@ def main(argv=None):
     if len(records) < len(questions):
         print(f'Stopped after {len(records)} of {len(questions)} questions: '
               f'{args.max_fallbacks} fallbacks in a row, so the Gemini quota is likely spent.')
-    common.refresh_summary('demo', False)
+    common.refresh_summary('demo', args.include_unreviewed)
     return 0
 
 

@@ -191,6 +191,12 @@ def _polarity(text):
     return _content_words(outside), _content_words(' '.join(negated))
 
 
+def claims_of(answer):
+    """The sentences of an answer that claim something, without list numbering."""
+    return [c for c in _split_claims(_without_markers(answer or ''))
+            if not any(p in c.lower() for p in REFUSAL_PHRASES)]
+
+
 def _by_patient(chunks):
     groups = {}
     for chunk in chunks:

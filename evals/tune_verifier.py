@@ -7,8 +7,7 @@
 Source answers are saved drafts to the dev questions (evals/runs/demo) that the
 keyword scorer marks correct and the rule based check passes. A useful model
 keeps those and rejects the corrupted copies evals/stress.py makes from them.
-Both models run locally from the Hugging Face cache; HHEM's weights are loaded
-into the stock T5 class, so none of its own code runs.
+Both models run locally.
 
 * hhem       vectara/hallucination_evaluation_model (HHEM-2.1-Open), 110M parameters
 * minicheck  lytang/MiniCheck-RoBERTa-Large (Tang et al., EMNLP 2024), 355M parameters
@@ -24,30 +23,15 @@ from evals.golden import GOLDEN_FILES, load_questions, select
 from evals.run_generation_eval import is_correct
 from evals.stress import CORRUPTIONS, corrupt
 
-HHEM = ('vectara/hallucination_evaluation_model', 'de9a5e6ba9ba49531a022dba17e35ffeb2a6fad8')
 MINICHECK = ('lytang/MiniCheck-RoBERTa-Large', '74c8919647e61ed0f71bc177d94f10930f090068')
 THRESHOLDS = (0.05, 0.1, 0.2, 0.3, 0.5)
 MAX_DRAFTS = 30
 
 
 def load_hhem():
-    import torch
-    from huggingface_hub import hf_hub_download
-    from safetensors.torch import load_file
-    from transformers import AutoConfig, AutoTokenizer, T5ForTokenClassification
-    weights = load_file(hf_hub_download(HHEM[0], 'model.safetensors', revision=HHEM[1], local_files_only=True))
-    model = T5ForTokenClassification(AutoConfig.from_pretrained('google/flan-t5-base'))
-    missing = model.load_state_dict({k.removeprefix('t5.'): v for k, v in weights.items()}, strict=False)
-    assert not missing.unexpected_keys and all('embed_tokens' in k for k in missing.missing_keys), missing
-    model.eval()
-    tokenizer = AutoTokenizer.from_pretrained('google/flan-t5-base')
-    prompt = '<pad> Determine if the hypothesis is true given the premise?\n\nPremise: {}\n\nHypothesis: {}'
-
-    def score(passages, claims):
-        batch = tokenizer([prompt.format(' '.join(passages), c) for c in claims], return_tensors='pt', padding=True)
-        with torch.no_grad():
-            return model(**batch).logits[:, 0, :].softmax(-1)[:, 1].tolist()
-    return score
+    from agent import verifier
+    assert verifier.load(), 'HHEM weights are not available'
+    return verifier.support
 
 
 def load_minicheck():

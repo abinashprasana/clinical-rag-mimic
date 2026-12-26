@@ -4,7 +4,8 @@ import pytest
 
 from core.drugs import find_drugs, ingredients
 from core.notes import NoteDirectory
-from core.questions import asks_about_drug_label
+from core.extractive import admission_medications, hospital_course_first
+from core.questions import asks_about_drug_label, missing_test
 from core.rate_limit import RateLimiter
 from core.short_sections import load, save
 
@@ -28,6 +29,26 @@ def test_drug_names():
 ])
 def test_label_questions_and_recorded_doses(question, label):
     assert asks_about_drug_label(question) is label
+
+
+def test_named_test_missing_from_the_note():
+    note = 'Hemoglobin 12.8, WBC 14.2, trop negative. CT head without bleed.'
+    assert missing_test('What was the hemoglobin A1c?', note)
+    assert missing_test('What did the MRI show?', note)
+    assert not missing_test('What was the troponin?', note)      # "trop"
+    assert not missing_test('What did the CT show?', note)
+    assert not missing_test('What was the blood sugar?', note)   # not an exact name, so no opinion
+
+
+def test_medications_come_from_the_right_time():
+    home, course, before = ({'chunk_text': t} for t in (
+        '[Discharge Medications] 1. Prednisone', '[Brief Hospital Course] Given albuterol.',
+        '[Medications on Admission] Fluticasone.'))
+    chunks = [home, before, course]
+    assert hospital_course_first('Which drugs did the patient receive in hospital?', chunks)[0] is course
+    assert hospital_course_first('Which drugs was the patient sent home on?', chunks) == chunks
+    assert admission_medications('What was the patient taking before admission?', chunks) is before
+    assert admission_medications('What was the patient discharged on?', chunks) is None
 
 
 NOTES = NoteDirectory(

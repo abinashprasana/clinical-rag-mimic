@@ -144,6 +144,9 @@ def extractive_answer(parts_with_chunks, threshold=None, reranker=None):
 
 _BEFORE_ADMISSION = re.compile(
     r'\b(?:before|prior to|on)\s+(?:the\s+)?(?:admission|coming|hospital)|\bhome (?:medication|med)s?\b', re.IGNORECASE)
+_IN_HOSPITAL = re.compile(
+    r'\b(?:in (?:the )?hospital|during (?:the |their )?(?:admission|stay|hospital\w*)|as an? inpatient|while (?:admitted|inpatient))\b',
+    re.IGNORECASE)
 _TAKING = re.compile(r'\b(?:medic\w*|meds?|drugs?|dos(?:e|age)|taking|take|took)\b', re.IGNORECASE)
 
 
@@ -154,6 +157,16 @@ def admission_medications(question, chunks):
     if not (_BEFORE_ADMISSION.search(question) and _TAKING.search(question)) or 'discharge' in question.lower():
         return None
     return next((c for c in chunks if c['chunk_text'].lower().startswith('[medications on admission]')), None)
+
+
+def hospital_course_first(question, chunks):
+    """For treatment given during the stay, the hospital course ahead of the
+    medication lists, which only say what the patient went home on."""
+    if not _IN_HOSPITAL.search(question) or 'discharge' in question.lower():
+        return chunks
+    course = [c for c in chunks if c['chunk_text'].lower().startswith('[brief hospital course]')]
+    lists = [c for c in chunks if re.match(r'\[(?:discharge medications|medications on admission)\]', c['chunk_text'].lower())]
+    return course + [c for c in chunks if c not in course and c not in lists] + lists if course else chunks
 
 
 def hybrid_answer(part_evidence, generator, judge=None, reranker=None, threshold=None):
@@ -170,6 +183,7 @@ def hybrid_answer(part_evidence, generator, judge=None, reranker=None, threshold
     for part, chunks in part_evidence:
         if not chunks:
             continue
+        chunks = hospital_course_first(part, chunks)
         before_admission = admission_medications(part, chunks)
         if before_admission:
             texts.append(_whole_section(before_admission))
