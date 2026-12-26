@@ -1,5 +1,6 @@
 """Local fixture server for browser and accessibility checks."""
 
+import json
 from pathlib import Path
 import uuid
 
@@ -70,6 +71,12 @@ FIXTURE_EVAL_SUMMARY = {
 
 
 @app.get('/')
+def landing():
+    show = json.loads((ROOT / 'static' / 'data' / 'showcase.json').read_text(encoding='utf-8'))
+    return render_template('landing.html', show=show)
+
+
+@app.get('/room')
 def index():
     public_demo = request.args.get('mode', 'local') == 'public'
     eval_demo = None if request.args.get('eval') == 'pending' else FIXTURE_EVAL_SUMMARY

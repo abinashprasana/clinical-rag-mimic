@@ -1,0 +1,117 @@
+const { test, expect } = require("@playwright/test");
+const { AxeBuilder } = require("@axe-core/playwright");
+
+const calm = (page) => page.emulateMedia({ reducedMotion: "reduce" });
+const overflow = (page) => page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+
+test("works without JavaScript: every section, answer and choice", async ({ browser }) => {
+  const context = await browser.newContext({ javaScriptEnabled: false });
+  const page = await context.newPage();
+  await page.goto("/");
+  await expect(page.locator("main > section")).toHaveCount(8);
+  await expect(page.locator('[data-folder="1"] mark')).toHaveText("1. Furosemide 60 mg PO daily");
+  await page.locator('[name="hero"][value="3"]').check({ force: true });
+  await expect(page.locator('[data-folder="3"]')).toBeVisible();
+  await expect(page.locator('[data-folder="1"]')).toBeHidden();
+  await page.locator('[name="claim1"][value="3"]').check({ force: true });
+  await expect(page.locator(".claim").first().getByText("Gets through.")).toBeVisible();
+  await context.close();
+});
+
+test("picking a question opens that folder and says the answer once", async ({ page }) => {
+  await page.goto("/");
+  await page.locator('[name="hero"][value="2"]').check({ force: true });
+  await expect(page.locator("#hero-status")).toHaveText("The 52 year old works as a landscaper.", { timeout: 8000 });
+  await expect(page.locator('[data-folder="2"] mark')).toHaveText("Works as a landscaper.");
+});
+
+test("changing your mind mid-flight leaves only the last folder", async ({ page }) => {
+  await page.goto("/");
+  await page.locator('[name="hero"][value="2"]').check({ force: true });
+  await page.waitForTimeout(400);
+  await page.locator('[name="hero"][value="3"]').check({ force: true });
+  await expect(page.locator("#hero-status")).toContainText("I cannot find this information", { timeout: 8000 });
+  await expect(page.locator(".folder:visible")).toHaveCount(1);
+});
+
+test("reduced motion shows the finished page and runs no animation", async ({ page }) => {
+  await calm(page);
+  await page.goto("/");
+  await expect(page.locator("html")).not.toHaveClass(/motion/);
+  expect(await page.evaluate(() => document.getAnimations().filter((a) => !(a instanceof CSSTransition)).length)).toBe(0);
+  await expect(page.locator(".stop")).toHaveCount(5);
+  await expect(page.locator(".scene__dusk")).toHaveCSS("opacity", "1");
+});
+
+test("the question travels as you scroll and stops at each card", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/");
+  const centred = (share) => page.evaluate(async (share) => {
+    const follow = document.querySelector(".follow");
+    scrollTo(0, follow.offsetTop + share * (follow.offsetHeight - innerHeight));
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    return [...document.querySelectorAll(".stop")].findIndex((stop) => Math.abs(stop.getBoundingClientRect().left + stop.offsetWidth / 2 - innerWidth / 2) < 4);
+  }, share);
+  for (const [share, stop] of [[0, 0], [.25, 1], [.5, 2], [.75, 3], [1, 4]]) expect(await centred(share)).toBe(stop);
+});
+
+test("results switch between versions and any card can be read by keyboard", async ({ page }) => {
+  await calm(page);
+  await page.goto("/");
+  await expect(page.locator(".score--now")).toContainText("38");
+  await page.locator('[name="version"][value="before"]').check({ force: true });
+  await expect(page.locator(".score--before")).toBeVisible();
+  await expect(page.locator(".score--now")).toBeHidden();
+  await page.locator('[name="card"]:checked').focus();
+  const first = await page.locator("#reader-q").textContent();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.locator("#reader-q")).not.toHaveText(first);
+});
+
+test("links lead to the workspace with the question box ready", async ({ page }) => {
+  await calm(page);
+  await page.goto("/");
+  await page.locator(".bar .button").click();
+  await expect(page).toHaveURL(/\/room#assistant-panel$/);
+  await expect(page.locator("#app-shell")).toBeVisible();
+});
+
+test("asks nothing of other sites and breaks no security policy", async ({ page }) => {
+  const problems = [];
+  page.on("console", (message) => message.type() === "error" && problems.push(message.text()));
+  page.on("pageerror", (error) => problems.push(error.message));
+  page.on("request", (request) => new URL(request.url()).hostname !== "127.0.0.1" && problems.push(request.url()));
+  await page.goto("/");
+  await page.evaluate(async () => {
+    for (let y = 0; y < document.body.scrollHeight; y += innerHeight) { scrollTo(0, y); await new Promise((r) => setTimeout(r, 60)); }
+  });
+  expect(problems).toEqual([]);
+});
+
+for (const [width, height] of [[320, 640], [390, 844], [768, 1024], [1024, 768], [1280, 720], [1440, 900]]) {
+  test(`${width}px: accessible, nothing cut off, no sideways scroll`, async ({ page }) => {
+    await calm(page);
+    await page.setViewportSize({ width, height });
+    await page.goto("/");
+    expect(await overflow(page)).toBeLessThanOrEqual(0);
+    const cut = await page.evaluate(() => [...document.querySelectorAll(".folder .sheet, .answer, .tab__card > span, .stop__card, .button")]
+      .filter((e) => e.offsetParent && (e.scrollHeight > e.clientHeight + 2 || e.scrollWidth > e.clientWidth + 2)).map((e) => e.textContent.trim().slice(0, 40)));
+    expect(cut).toEqual([]);
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  });
+}
+
+test("200 percent text still fits", async ({ page }) => {
+  await calm(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await page.evaluate(() => document.documentElement.style.setProperty("font-size", "200%"));
+  expect(await overflow(page)).toBeLessThanOrEqual(0);
+});
+
+test("choices stay visible in forced colours", async ({ page }) => {
+  await page.emulateMedia({ forcedColors: "active", reducedMotion: "reduce" });
+  await page.goto("/");
+  const colour = (selector) => page.locator(selector).first().evaluate((e) => getComputedStyle(e).backgroundColor);
+  expect(await colour('[name="hero"]:checked + span')).not.toBe(await colour('[name="hero"]:not(:checked) + span'));
+});

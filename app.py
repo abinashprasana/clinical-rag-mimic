@@ -114,8 +114,16 @@ def _initialize_runtime(runtime):
     }
 
 
+def load_showcase():
+    """What the landing page shows: recorded by demo/build_showcase.py."""
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'static', 'data', 'showcase.json'),
+              encoding='utf-8') as handle:
+        return json.load(handle)
+
+
 def create_app(runtime=LOCAL_RUNTIME):
     runtime_state = _initialize_runtime(runtime)
+    showcase = load_showcase()
     app = Flask(__name__)
     app.secret_key = (
         secrets.token_hex(32)
@@ -164,7 +172,11 @@ def create_app(runtime=LOCAL_RUNTIME):
         return _error_response('INTERNAL_ERROR', 500)
 
     @app.route('/')
-    def index():
+    def landing():
+        return render_template('landing.html', show=showcase)
+
+    @app.route('/room')
+    def room():
         accuracy_pct = runtime_state['accuracy_pct']
         output_dir = runtime_state['output_dir']
         if accuracy_pct is None and output_dir:

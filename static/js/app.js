@@ -1214,6 +1214,8 @@
 
     setupScrollReveals();
     setupLandingCta();
+    // Links from the landing page go straight to the workspace.
+    if (location.hash === "#assistant-panel") enterApp();
     resetEvidenceInspector();
     evidenceField.setActive(true);
 })();

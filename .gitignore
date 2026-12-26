@@ -59,3 +59,7 @@ evals/runs/
 # Must stay after the re-include above so a *.local.json is never tracked.
 *.local.*
 !.env.local.example
+
+# What the landing page shows (demo/build_showcase.py): fabricated notes and
+# aggregate results only.
+!static/data/*.json

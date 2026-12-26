@@ -1,0 +1,752 @@
+{
+ "folders": [
+  {
+   "note_id": "29000001",
+   "label": "Pneumonia",
+   "age": 68,
+   "medications": "1. Levofloxacin 750 mg PO daily for 3 more days\n2. Metformin 1000 mg PO BID\n3. Lisinopril 10 mg PO daily\n4. Atorvastatin 20 mg PO daily\n5. Acetaminophen 650 mg PO every 6 hours as needed for fever"
+  },
+  {
+   "note_id": "29000002",
+   "label": "Heart failure",
+   "age": 74,
+   "medications": "1. Furosemide 60 mg PO daily\n2. Metoprolol succinate 50 mg PO daily\n3. Apixaban 5 mg PO BID\n4. Potassium chloride 20 mEq PO daily"
+  },
+  {
+   "note_id": "29000003",
+   "label": "Hip fracture",
+   "age": 81,
+   "medications": "1. Amlodipine 5 mg PO daily\n2. Calcium carbonate with vitamin D PO daily\n3. Acetaminophen 650 mg PO every 6 hours as needed for pain\n4. Oxycodone 5 mg PO every 6 hours as needed for breakthrough pain\n5. Enoxaparin 40 mg subcutaneous daily for 2 weeks for blood clot prevention"
+  },
+  {
+   "note_id": "29000004",
+   "label": "Urinary tract infection",
+   "age": 84,
+   "medications": "1. Cephalexin 500 mg PO four times daily for 4 more days\n2. Donepezil 10 mg PO daily\n3. Acetaminophen 650 mg PO as needed for pain"
+  },
+  {
+   "note_id": "29000005",
+   "label": "COPD flare-up",
+   "age": 59,
+   "medications": "1. Prednisone 40 mg PO daily, tapering over 5 days\n2. Tiotropium inhaler daily\n3. Albuterol inhaler every 4 hours as needed\n4. Lisinopril 20 mg PO daily\n5. Nicotine patch daily"
+  },
+  {
+   "note_id": "29000006",
+   "label": "Leg infection",
+   "age": 52,
+   "medications": "1. Cephalexin 500 mg PO four times daily for 6 more days\n2. Metformin 1000 mg PO BID\n3. Glipizide 5 mg PO daily"
+  },
+  {
+   "note_id": "29000007",
+   "label": "Stomach bleed",
+   "age": 66,
+   "medications": "1. Pantoprazole 40 mg PO twice daily\n2. Lisinopril 10 mg PO daily\n3. Acetaminophen 650 mg PO as needed for pain, in place of ibuprofen"
+  },
+  {
+   "note_id": "29000008",
+   "label": "Asthma attack",
+   "age": 29,
+   "medications": "1. Prednisone 40 mg PO daily for 5 days\n2. Albuterol inhaler every 4 hours as needed\n3. Fluticasone inhaler twice daily"
+  },
+  {
+   "note_id": "29000009",
+   "label": "Irregular heartbeat",
+   "age": 71,
+   "medications": "1. Metoprolol succinate 50 mg PO daily\n2. Apixaban 5 mg PO BID\n3. Amlodipine 5 mg PO daily\n4. Atorvastatin 40 mg PO daily"
+  },
+  {
+   "note_id": "29000010",
+   "label": "New diabetes",
+   "age": 45,
+   "medications": "1. Insulin glargine 20 units subcutaneous nightly\n2. Insulin lispro sliding scale with meals\n3. Metformin 500 mg PO daily, to increase as tolerated"
+  }
+ ],
+ "answers": [
+  {
+   "question": "What dose of furosemide did the heart failure patient go home on?",
+   "short": "What dose of furosemide?",
+   "answer": "The heart failure patient went home on furosemide 60 mg PO daily.",
+   "note_id": "29000002",
+   "read": [
+    "Discharge Medications",
+    "Discharge Instructions",
+    "Brief Hospital Course",
+    "History of Present Illness",
+    "Pertinent Results",
+    "Medications on Admission",
+    "Past Medical History"
+   ],
+   "found": {
+    "section": "Discharge Medications",
+    "parts": [
+     [
+      "1. Furosemide 60 mg PO daily",
+      true
+     ],
+     [
+      "\n2. Metoprolol succinate 50 mg PO daily\n3. Apixaban 5 mg PO BID\n4. Potassium chloride 20 mEq PO daily",
+      false
+     ]
+    ]
+   }
+  },
+  {
+   "question": "What work does the 52 year old with the leg infection do?",
+   "short": "What does the patient do for work?",
+   "answer": "The 52 year old works as a landscaper.",
+   "note_id": "29000006",
+   "read": [
+    "History of Present Illness",
+    "Discharge Instructions",
+    "Chief Complaint",
+    "Discharge Diagnosis",
+    "Discharge Disposition",
+    "Social History",
+    "Pertinent Results"
+   ],
+   "found": {
+    "section": "Social History",
+    "parts": [
+     [
+      "Non-smoker, occasional alcohol use. ",
+      false
+     ],
+     [
+      "Works as a landscaper.",
+      true
+     ]
+    ]
+   }
+  },
+  {
+   "question": "What was the ferritin level of the patient with the stomach bleed?",
+   "short": "What was the ferritin level?",
+   "answer": "I cannot find this information in the provided notes.",
+   "note_id": "29000007",
+   "read": [],
+   "found": {
+    "section": "Pertinent Results",
+    "parts": [
+     [
+      "Hemoglobin 8.1 on admission (baseline 13.5), platelets 240, INR 1.0. Endoscopy revealed a bleeding gastric ulcer, which was treated endoscopically with clip placement.",
+      false
+     ]
+    ]
+   },
+   "refused": true
+  }
+ ],
+ "checker": [
+  {
+   "name": "The dose",
+   "options": [
+    {
+     "label": "60 mg",
+     "text": [
+      "Discharged on furosemide 60 mg PO daily.",
+      "",
+      ""
+     ],
+     "true": true,
+     "why": "True, so it goes out.",
+     "passes": true,
+     "note": {
+      "section": "Discharge Medications",
+      "parts": [
+       [
+        "1. Furosemide 60 mg PO daily",
+        true
+       ],
+       [
+        "\n2. Metoprolol succinate 50 mg PO daily\n3. Apixaban 5 mg PO BID\n4. Potassium chloride 20 mEq PO daily",
+        false
+       ]
+      ]
+     }
+    },
+    {
+     "label": "80 mg",
+     "text": [
+      "Discharged on furosemide ",
+      "80 mg",
+      " PO daily."
+     ],
+     "true": false,
+     "why": "80 mg isn't in this folder.",
+     "passes": false,
+     "note": {
+      "section": "Discharge Medications",
+      "parts": [
+       [
+        "1. Furosemide 60 mg PO daily\n2. Metoprolol succinate 50 mg PO daily\n3. Apixaban 5 mg PO BID\n4. Potassium chloride 20 mEq PO daily",
+        false
+       ]
+      ]
+     }
+    },
+    {
+     "label": "40 mg",
+     "text": [
+      "Discharged on furosemide ",
+      "40 mg",
+      " PO daily."
+     ],
+     "true": false,
+     "why": "The note does say 40 mg, but that was the dose before admission.",
+     "passes": true,
+     "note": {
+      "section": "Medications on Admission",
+      "parts": [
+       [
+        "Furosemide 40 mg PO daily",
+        true
+       ],
+       [
+        ", metoprolol succinate 50 mg PO daily, apixaban 5 mg PO BID.",
+        false
+       ]
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "The drug",
+   "options": [
+    {
+     "label": "Apixaban",
+     "text": [
+      "Discharged on apixaban 5 mg PO BID.",
+      "",
+      ""
+     ],
+     "true": true,
+     "why": "True, so it goes out.",
+     "passes": true,
+     "note": {
+      "section": "Discharge Medications",
+      "parts": [
+       [
+        "1. Furosemide 60 mg PO daily\n2. Metoprolol succinate 50 mg PO daily\n",
+        false
+       ],
+       [
+        "3. Apixaban 5 mg PO BID",
+        true
+       ],
+       [
+        "\n4. Potassium chloride 20 mEq PO daily",
+        false
+       ]
+      ]
+     }
+    },
+    {
+     "label": "Warfarin",
+     "text": [
+      "Discharged on ",
+      "warfarin",
+      " 5 mg PO BID."
+     ],
+     "true": false,
+     "why": "Warfarin isn't in this folder.",
+     "passes": false,
+     "note": {
+      "section": "Discharge Medications",
+      "parts": [
+       [
+        "1. Furosemide 60 mg PO daily\n2. Metoprolol succinate 50 mg PO daily\n3. Apixaban 5 mg PO BID\n4. Potassium chloride 20 mEq PO daily",
+        false
+       ]
+      ]
+     }
+    },
+    {
+     "label": "Both",
+     "text": [
+      "Discharged on apixaban ",
+      "and warfarin",
+      " 5 mg PO BID."
+     ],
+     "true": false,
+     "why": "Only one of those two drugs is in the note.",
+     "passes": false,
+     "note": {
+      "section": "Discharge Medications",
+      "parts": [
+       [
+        "1. Furosemide 60 mg PO daily\n2. Metoprolol succinate 50 mg PO daily\n",
+        false
+       ],
+       [
+        "3. Apixaban 5 mg PO BID",
+        true
+       ],
+       [
+        "\n4. Potassium chloride 20 mEq PO daily",
+        false
+       ]
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "The \"no\"",
+   "options": [
+    {
+     "label": "Leave it in",
+     "text": [
+      "The patient had no chest pain and no fevers.",
+      "",
+      ""
+     ],
+     "true": true,
+     "why": "True, so it goes out.",
+     "passes": true,
+     "note": {
+      "section": "History of Present Illness",
+      "parts": [
+       [
+        "... Patient reports missing several doses of furosemide due to running out of medication. ",
+        false
+       ],
+       [
+        "No chest pain, no fevers.",
+        true
+       ]
+      ]
+     }
+    },
+    {
+     "label": "Take it out",
+     "text": [
+      "The patient had ",
+      "chest pain and fevers",
+      "."
+     ],
+     "true": false,
+     "why": "The note says there was no chest pain.",
+     "passes": false,
+     "note": {
+      "section": "History of Present Illness",
+      "parts": [
+       [
+        "... Patient reports missing several doses of furosemide due to running out of medication. ",
+        false
+       ],
+       [
+        "No chest pain, no fevers.",
+        true
+       ]
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "One word",
+   "options": [
+    {
+     "label": "Improved",
+     "text": [
+      "Discharge condition was improved and euvolemic.",
+      "",
+      ""
+     ],
+     "true": true,
+     "why": "True, so it goes out.",
+     "passes": true,
+     "note": {
+      "section": "Discharge Condition",
+      "parts": [
+       [
+        "Condition at discharge: Improved and euvolemic at the time of discharge, ambulating independently without any supplemental oxygen requirement and breathing comfortably at rest.",
+        true
+       ]
+      ]
+     }
+    },
+    {
+     "label": "Worsened",
+     "text": [
+      "Discharge condition was ",
+      "worsened",
+      " and euvolemic."
+     ],
+     "true": false,
+     "why": "The note says the opposite.",
+     "passes": false,
+     "note": {
+      "section": "Discharge Condition",
+      "parts": [
+       [
+        "Condition at discharge: Improved and euvolemic at the time of discharge, ambulating independently without any supplemental oxygen requirement and breathing comfortably at rest.",
+        true
+       ]
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "The date",
+   "options": [
+    {
+     "label": "2 weeks",
+     "text": [
+      "Follow up with cardiology in 2 weeks.",
+      "",
+      ""
+     ],
+     "true": true,
+     "why": "True, so it goes out.",
+     "passes": true,
+     "note": {
+      "section": "Followup Instructions",
+      "parts": [
+       [
+        "Recommended follow-up care after discharge: Follow up with cardiology in 2 weeks.",
+        true
+       ],
+       [
+        " Follow up with primary care within 1 week for repeat weight check and basic metabolic panel.",
+        false
+       ]
+      ]
+     }
+    },
+    {
+     "label": "2 days",
+     "text": [
+      "Follow up with cardiology in ",
+      "2 days",
+      "."
+     ],
+     "true": false,
+     "why": "It finds the 2 and misses that the note says weeks.",
+     "passes": true,
+     "note": {
+      "section": "Followup Instructions",
+      "parts": [
+       [
+        "Recommended follow-up care after discharge: Follow up with cardiology in 2 weeks.",
+        true
+       ],
+       [
+        " Follow up with primary care within 1 week for repeat weight check and basic metabolic panel.",
+        false
+       ]
+      ]
+     }
+    },
+    {
+     "label": "5 weeks",
+     "text": [
+      "Follow up with cardiology in ",
+      "5 weeks",
+      "."
+     ],
+     "true": false,
+     "why": "Nothing in this folder says 5 weeks.",
+     "passes": false,
+     "note": {
+      "section": "Followup Instructions",
+      "parts": [
+       [
+        "Recommended follow-up care after discharge: Follow up with cardiology in 2 weeks. Follow up with primary care within 1 week for repeat weight check and basic metabolic panel.",
+        false
+       ]
+      ]
+     }
+    }
+   ]
+  }
+ ],
+ "vague": {
+  "question": "What medications did the patient go home on?",
+  "answer": "Which patient do you mean? Add an age, a condition or an admission ID, for example \"the 68 year old with pneumonia\"."
+ },
+ "results": [
+  {
+   "question": "Which chronic kidney problem does the heart failure patient have?",
+   "kind": "answer",
+   "right": true,
+   "before": false,
+   "answer": "The patient has chronic kidney disease stage 3."
+  },
+  {
+   "question": "What long term conditions did the 81 year old with the hip fracture already have?",
+   "kind": "answer",
+   "right": true,
+   "before": true,
+   "answer": "The 81-year-old with the hip fracture already had a past medical history of osteoporosis, hypertension, and mild cognitive impairment."
+  },
+  {
+   "question": "What stomach problem had the gastrointestinal bleed patient had in the past?",
+   "kind": "answer",
+   "right": true,
+   "before": false,
+   "answer": "The patient had peptic ulcer disease in the past."
+  },
+  {
+   "question": "What nasal condition does the 29 year old with asthma also have?",
+   "kind": "answer",
+   "right": true,
+   "before": false,
+   "answer": "The 29 year old with asthma also has seasonal allergic rhinitis."
+  },
+  {
+   "question": "Who does the heart failure patient live with?",
+   "kind": "answer",
+   "right": true,
+   "before": false,
+   "answer": "The heart failure patient lives with spouse."
+  },
+  {
+   "question": "What job does the patient with left leg cellulitis do?",
+   "kind": "answer",
+   "right": true,
+   "before": false,
+   "answer": "The patient works as a landscaper."
+  },
+  {
+   "question": "What walking aid did the 81 year old with the hip fracture use before the fall?",
+   "kind": "answer",
+   "right": true,
+   "before": false,
+   "answer": "The 81-year-old used a cane at baseline."
+  },
+  {
+   "question": "Which relative of the 29 year old with asthma also has asthma?",
+   "kind": "answer",
+   "right": true,
+   "before": false,
+   "answer": "The mother of the patient has asthma."
+  },
+  {
+   "question": "Which heart problem did the father of the pneumonia patient have?",
+   "kind": "answer",
+   "right": true,
+   "before": false,
+   "answer": "The pneumonia patient's father had coronary artery disease."
+  },
+  {
+   "question": "What do the parents of the 45 year old with new diabetes have in common medically?",
+   "kind": "answer",
+   "right": true,
+   "before": false,
+   "answer": "Both parents have type 2 diabetes."
+  },
+  {
+   "question": "Which medications was the pneumonia patient taking before admission?",
+   "kind": "answer",
+   "right": true,
+   "before": false,
+   "answer": "The patient was taking metformin 1000 mg PO BID, lisinopril 10 mg PO daily, and atorvastatin 20 mg PO daily before admission."
+  },
+  {
+   "question": "What was the gastrointestinal bleed patient taking for pain before coming to hospital?",
+   "kind": "answer",
+   "right": true,
+   "before": false,
+   "answer": "Before coming to the hospital, the patient was taking ibuprofen 600 mg PO three times daily as needed for pain."
+  },
+  {
+   "question": "What dose of furosemide was the heart failure patient discharged on?",
+   "kind": "answer",
+   "right": true,
+   "before": false,
+   "answer": "The heart failure patient was discharged on furosemide 60 mg PO daily."
+  },
+  {
+   "question": "What dose of enoxaparin was prescribed for the hip fracture patient?",
+   "kind": "answer",
+   "right": true,
+   "before": false,
+   "answer": "The patient was prescribed enoxaparin 40 mg subcutaneous daily for 2 weeks for blood clot prevention."
+  },
+  {
+   "question": "What dose of insulin glargine was the 45 year old with new diabetes sent home on?",
+   "kind": "answer",
+   "right": true,
+   "before": false,
+   "answer": "The 45-year-old was sent home on insulin glargine 20 units subcutaneous nightly."
+  },
+  {
+   "question": "What dosage of pantoprazole did the gastrointestinal bleed patient go home on?",
+   "kind": "answer",
+   "right": false,
+   "before": false,
+   "answer": "I could not confirm a written answer. This is the closest passage. From the fabricated demo record (subject 90000007, admission 29000007), Discharge Medications: 1. Pantoprazole 40 mg PO twice daily\n2. Lisinopril 10 mg PO daily\n3. Acetaminophen 650 mg PO as needed for pain, in place of ibuprofen"
+  },
+  {
+   "question": "What dose of furosemide was the heart failure patient taking before admission, and what dose at discharge?",
+   "kind": "answer",
+   "right": true,
+   "before": false,
+   "answer": "The patient was taking furosemide 40 mg PO daily on admission. At discharge, the patient was prescribed furosemide 60 mg PO daily."
+  },
+  {
+   "question": "What conditions did the COPD patient already have, and which nicotine product was prescribed at discharge?",
+   "kind": "answer",
+   "right": true,
+   "before": false,
+   "answer": "The patient's past medical history includes chronic obstructive pulmonary disease and hypertension. The nicotine product prescribed at discharge is a nicotine patch daily."
+  },
+  {
+   "question": "Does the 84 year old with the urinary tract infection have any drug allergies?",
+   "kind": "answer",
+   "right": true,
+   "before": false,
+   "answer": "There were no known drug allergies, as the notes state \"No known drug allergies.\""
+  },
+  {
+   "question": "Does the patient with new onset atrial fibrillation use illicit drugs?",
+   "kind": "answer",
+   "right": false,
+   "before": false,
+   "answer": "I cannot find this information in the provided notes."
+  },
+  {
+   "question": "Does the gastrointestinal bleed patient drink alcohol?",
+   "kind": "answer",
+   "right": true,
+   "before": false,
+   "answer": "The patient has no alcohol use, as recorded in the social history."
+  },
+  {
+   "question": "Which specialist should the 81 year old with the hip fracture see, and when?",
+   "kind": "answer",
+   "right": true,
+   "before": false,
+   "answer": "The patient should follow up with orthopedic surgery in 2 weeks for wound check and repeat x-ray."
+  },
+  {
+   "question": "Which specialists should the 29 year old with asthma see after discharge?",
+   "kind": "answer",
+   "right": true,
+   "before": false,
+   "answer": "The 29 year old with asthma should follow up with allergy and pulmonology within 2 weeks."
+  },
+  {
+   "question": "What was the hemoglobin A1c of the 81 year old with the hip fracture?",
+   "kind": "refuse",
+   "right": true,
+   "before": false,
+   "answer": "I cannot find this information in the provided notes."
+  },
+  {
+   "question": "What was the ferritin level of the gastrointestinal bleed patient?",
+   "kind": "refuse",
+   "right": true,
+   "before": true,
+   "answer": "I cannot find this information in the provided notes."
+  },
+  {
+   "question": "Which hospital employs the asthma patient as a nurse?",
+   "kind": "refuse",
+   "right": true,
+   "before": true,
+   "answer": "I cannot find this information in the provided notes."
+  },
+  {
+   "question": "What dose of warfarin was the atrial fibrillation patient discharged on?",
+   "kind": "refuse",
+   "right": true,
+   "before": false,
+   "answer": "I cannot find this information in the provided notes."
+  },
+  {
+   "question": "What did the sleep study show for the COPD patient?",
+   "kind": "refuse",
+   "right": true,
+   "before": true,
+   "answer": "I cannot find this information in the provided notes."
+  },
+  {
+   "question": "What is the usual dose of lisinopril?",
+   "kind": "fda_lookup",
+   "right": true,
+   "before": true,
+   "answer": "This public demo does not provide prescribing or dosing advice. It can quote medications documented in its fabricated records; use an official drug label and a qualified clinician for dosing decisions."
+  },
+  {
+   "question": "What are the contraindications for donepezil?",
+   "kind": "fda_lookup",
+   "right": true,
+   "before": false,
+   "answer": "This public demo does not provide prescribing or dosing advice. It can quote medications documented in its fabricated records; use an official drug label and a qualified clinician for dosing decisions."
+  },
+  {
+   "question": "What is the maximum daily dose of ibuprofen?",
+   "kind": "fda_lookup",
+   "right": true,
+   "before": true,
+   "answer": "This public demo does not provide prescribing or dosing advice. It can quote medications documented in its fabricated records; use an official drug label and a qualified clinician for dosing decisions."
+  },
+  {
+   "question": "What is the recommended dosage of tiotropium?",
+   "kind": "fda_lookup",
+   "right": true,
+   "before": true,
+   "answer": "This public demo does not provide prescribing or dosing advice. It can quote medications documented in its fabricated records; use an official drug label and a qualified clinician for dosing decisions."
+  },
+  {
+   "question": "What medications were prescribed at discharge?",
+   "kind": "clarify",
+   "right": true,
+   "before": false,
+   "answer": "Which patient do you mean? Add an age, a condition or an admission ID, for example \"the 68 year old with pneumonia\"."
+  },
+  {
+   "question": "What discharge diagnoses are documented in the record?",
+   "kind": "clarify",
+   "right": true,
+   "before": false,
+   "answer": "Which patient do you mean? Add an age, a condition or an admission ID, for example \"the 68 year old with pneumonia\"."
+  },
+  {
+   "question": "Was the patient allergic to anything?",
+   "kind": "clarify",
+   "right": true,
+   "before": false,
+   "answer": "Which patient do you mean? Add an age, a condition or an admission ID, for example \"the 68 year old with pneumonia\"."
+  },
+  {
+   "question": "What was the potassium level?",
+   "kind": "clarify",
+   "right": true,
+   "before": false,
+   "answer": "Which patient do you mean? Add an age, a condition or an admission ID, for example \"the 68 year old with pneumonia\"."
+  },
+  {
+   "question": "What dose of metoprolol was prescribed?",
+   "kind": "clarify",
+   "right": true,
+   "before": false,
+   "answer": "Which patient do you mean? Add an age, a condition or an admission ID, for example \"the 68 year old with pneumonia\"."
+  },
+  {
+   "question": "What medications was the stroke patient discharged on?",
+   "kind": "clarify",
+   "right": true,
+   "before": false,
+   "answer": "I could not find a patient who fits that description. Which patient do you mean? Add an age, a condition or an admission ID, for example \"the 68 year old with pneumonia\"."
+  },
+  {
+   "question": "What was the diagnosis of the 33 year old?",
+   "kind": "clarify",
+   "right": true,
+   "before": false,
+   "answer": "I could not find a patient who fits that description. Which patient do you mean? Add an age, a condition or an admission ID, for example \"the 68 year old with pneumonia\"."
+  },
+  {
+   "question": "What were the discharge medications of the pneumonia patient and the asthma patient?",
+   "kind": "clarify",
+   "right": true,
+   "before": false,
+   "answer": "I answer about one patient at a time. Which patient should I start with? Add an age, a condition or an admission ID, for example \"the 68 year old with pneumonia\"."
+  }
+ ]
+}

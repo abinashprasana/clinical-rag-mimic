@@ -52,7 +52,7 @@ def test_get_index_passes_non_sensitive_metadata_and_security_headers(
     monkeypatch.setattr(app_module, 'render_template', fake_render)
     monkeypatch.setattr(ui_summary, 'load_summary', lambda path: {'summary_path': path})
 
-    response = flask_app.test_client().get('/')
+    response = flask_app.test_client().get('/room')
 
     assert response.status_code == 200
     assert response.get_data(as_text=True) == 'index'
@@ -367,13 +367,13 @@ def test_public_runtime_never_reads_the_real_summary(monkeypatch):
     captured = {}
     monkeypatch.setattr(app_module, 'render_template', lambda name, **ctx: captured.update(ctx) or 'index')
 
-    assert app_module.app.test_client().get('/').status_code == 200
+    assert app_module.app.test_client().get('/room').status_code == 200
     assert requested == [ui_summary.DEMO_SUMMARY]
     assert captured['eval_real'] is None
 
 
 def test_rendered_page_contains_no_golden_question_text():
-    page = app_module.app.test_client().get('/').get_data(as_text=True)
+    page = app_module.app.test_client().get('/room').get_data(as_text=True)
     assert 'Golden question set' in page
     for question in load_questions(GOLDEN_FILES['demo']):
         assert question['question'] not in page

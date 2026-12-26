@@ -1,0 +1,305 @@
+{%- macro asset(name) %}{{ url_for('static', filename=name) }}{% endmacro -%}
+{%- macro words(parts) %}{% for text, marked in parts %}{% if marked %}<mark>{{ text }}</mark>{% else %}{{ text }}{% endif %}{% endfor %}{% endmacro -%}
+{%- macro mark_logo() %}<svg class="logo" viewBox="0 0 32 32" width="28" height="28" aria-hidden="true" focusable="false"><path d="M14 5H7Q5 5 5 7V23Q5 25 7 25H14M18 8H25Q27 8 27 10V24Q27 26 25 26H18M13 16H19"/><rect x="10" y="11" width="12" height="10" rx="2"/></svg>{% endmacro -%}
+{%- set folders = show.folders -%}
+{%- set story = show.answers[0] -%}
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="color-scheme" content="light">
+    <meta name="theme-color" content="#FBFBF6">
+    <title>Clinical Evidence Assistant: ask the chart, see the line it came from</title>
+    <meta name="description" content="Ask about a discharge note and get an answer with its lines highlighted in the note. A demo with ten made-up patients.">
+    <link rel="icon" href="{{ asset('favicon.svg') }}" type="image/svg+xml">
+    <link rel="preload" href="{{ asset('fonts/LeagueGothic.woff2') }}" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="{{ asset('fonts/AtkinsonHyperlegibleNext.woff2') }}" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="{{ asset('css/base.css') }}">
+    <link rel="stylesheet" href="{{ asset('css/landing.css') }}">
+    <script src="{{ asset('js/landing.js') }}" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to main content</a>
+
+<header class="bar">
+    <a class="bar__name" href="/">{{ mark_logo() }}<span>Clinical Evidence Assistant</span></a>
+    <nav aria-label="Main">
+        <a href="#follow">How it works</a>
+        <a href="#results">Results</a>
+        <a class="button button--small" href="/room#assistant-panel">Open the records room</a>
+    </nav>
+</header>
+
+<main id="main" tabindex="-1">
+
+{# ------------------------------------------------------------- 1. Hero #}
+<section class="hero" id="top" aria-labelledby="hero-title">
+    <div class="scene" aria-hidden="true">
+        <div class="scene__world">
+            <picture>
+                <source media="(max-width: 899px)" srcset="{{ asset('room/tall.webp') }}">
+                <source media="(max-width: 1280px)" srcset="{{ asset('room/room-small.webp') }}">
+                <img class="scene__room" src="{{ asset('room/room.webp') }}" width="2200" height="1242" alt="" fetchpriority="high">
+            </picture>
+            <span class="scene__light"></span>
+            <img class="scene__desk" src="{{ asset('room/desk.webp') }}" width="1068" height="555" alt="" loading="lazy">
+        </div>
+    </div>
+
+    <div class="hero__copy">
+        <h1 id="hero-title">Ask the chart. <span>See the line it came from.</span></h1>
+        <p class="lead">Ask about a discharge note and the answer comes back with its lines highlighted. If the note doesn't say, you'll be told so.</p>
+        <fieldset class="slips">
+            <legend>Send one down the tube</legend>
+            {% for a in show.answers %}
+            <label class="slip"><input type="radio" name="hero" value="{{ loop.index }}"{% if loop.first %} checked{% endif %}><span>{{ a.question }}</span></label>
+            {% endfor %}
+        </fieldset>
+        <p class="small">The ten patients here are made up, and so are their notes. These three answers were recorded from the real system.</p>
+    </div>
+
+    <div class="hero__folders">
+        {% for a in show.answers %}
+        {% set f = (folders | selectattr('note_id', 'equalto', a.note_id) | first) %}
+        <article class="folder" data-folder="{{ loop.index }}" aria-label="Folder: {{ f.age }} year old, {{ f.label | lower }}">
+            <div class="folder__leaf">
+                <div class="sheet">
+                    <p class="sheet__who">{{ f.age }} year old, {{ f.label | lower }}</p>
+                    <h2 class="sheet__section">{{ a.found.section }}</h2>
+                    <p class="note">{{ words(a.found.parts) }}</p>
+                </div>
+            </div>
+            <div class="folder__cover">
+                <div class="folder__front" aria-hidden="true"><span>{{ f.age }} year old<br>{{ f.label }}</span></div>
+                <div class="folder__inside">
+                    <div class="answer">
+                        <p class="answer__label">Answer</p>
+                        <p>{{ a.answer }}</p>
+                        <p class="answer__from">{% if a.refused %}The lab results are in the folder. Ferritin isn't one of them.{% else %}From {{ a.found.section }}, highlighted.{% endif %}</p>
+                    </div>
+                </div>
+            </div>
+        </article>
+        {% endfor %}
+    </div>
+    <img class="carrier carrier--hero" src="{{ asset('room/carrier.webp') }}" width="420" height="148" alt="" aria-hidden="true">
+    <p class="sr-only" id="hero-status" role="status"></p>
+</section>
+
+{# ------------------------------------------- 2. One patient, one folder #}
+<section class="rack" id="folders" aria-labelledby="rack-title">
+    <div class="wrap rack__head">
+        <div>
+            <h2 id="rack-title">One patient, one folder</h2>
+            <p>In 1907 the Mayo Clinic <a href="https://history.mayoclinic.org/diversified-genius/" rel="noopener noreferrer">gave each patient a single folder</a>. Until then, every doctor kept their own ledger. This works the same way: one folder per question. If you don't say whose, it asks.</p>
+        </div>
+        <div class="exchange">
+            <p class="exchange__q">{{ show.vague.question }}</p>
+            <div class="exchange__a"><img class="bell" src="{{ asset('room/bell.webp') }}" width="280" height="262" alt="" loading="lazy"><p>{{ show.vague.answer }}</p></div>
+        </div>
+    </div>
+    <fieldset class="rack__row">
+        <legend class="sr-only">Whose folder?</legend>
+        {% for f in folders %}
+        <label class="tab"><input type="radio" name="folder" value="{{ f.note_id }}"{% if loop.index == 5 %} checked{% endif %}><span class="tab__card"><span><b>{{ f.age }}</b> {{ f.label }}</span></span></label>
+        {% endfor %}
+    </fieldset>
+    <div class="wrap rack__out" aria-live="polite">
+        {% for f in folders %}
+        <div class="sheet sheet--out" data-out="{{ f.note_id }}">
+            <p class="sheet__who">{{ f.age }} year old, {{ f.label | lower if f.label[1] | lower == f.label[1] else f.label }}</p>
+            <h3 class="sheet__section">Discharge medications</h3>
+            <p class="note">{{ f.medications }}</p>
+        </div>
+        {% endfor %}
+    </div>
+</section>
+
+{# ------------------------------------------------- 3. Follow a question #}
+<section class="follow" id="follow" aria-labelledby="follow-title">
+    <div class="follow__stage">
+        <div class="follow__head wrap">
+            <h2 id="follow-title">Follow one question</h2>
+            <p>The same furosemide question as above, stop by stop.</p>
+        </div>
+        <div class="tube" aria-hidden="true"><span class="tube__glass"></span></div>
+        <img class="carrier carrier--follow" src="{{ asset('room/carrier.webp') }}" width="420" height="148" alt="" loading="lazy" aria-hidden="true">
+        <ol class="stops">
+            <li class="stop">
+                <div class="stop__card">
+                    <h3>You ask</h3>
+                    <p class="stop__slip">{{ story.question }}</p>
+                    <p>Name the patient by age, condition or admission number.</p>
+                </div>
+            </li>
+            <li class="stop">
+                <div class="stop__card">
+                    <h3>One folder comes out</h3>
+                    <div class="mini" aria-hidden="true">{% for f in folders %}<i{% if f.note_id == story.note_id %} class="on"{% endif %}></i>{% endfor %}</div>
+                    <p>"Heart failure" fits one patient of the ten. The other nine folders stay on the shelf, so their medications can't end up in this answer.</p>
+                </div>
+            </li>
+            <li class="stop">
+                <div class="stop__card">
+                    <h3>It picks what to read</h3>
+                    <ul class="reads">{% for s in story.read %}<li>{{ s }}</li>{% endfor %}</ul>
+                    <p>{{ story.read | length }} of the note's 16 sections, chosen by meaning and by wording.</p>
+                </div>
+            </li>
+            <li class="stop">
+                <div class="stop__card">
+                    <h3>It writes a draft</h3>
+                    <p class="stop__slip">{{ story.answer }}</p>
+                    <p>Gemini writes it here, from those sections only. On your own computer a local model does.</p>
+                </div>
+            </li>
+            <li class="stop">
+                <div class="stop__card">
+                    <h3>The draft gets checked</h3>
+                    <p class="note stop__line">{{ words(story.found.parts[:1]) }}</p>
+                    <p>Numbers, drug names and every "no" are compared with the note. If they don't match, you get the passage itself and no written answer.</p>
+                </div>
+            </li>
+        </ol>
+    </div>
+</section>
+
+{# --------------------------------------------- 4. Get one past the checker #}
+{% set ns = namespace(tampers=0, caught=0) %}
+{% for c in show.checker %}{% for o in c.options if not o.true %}{% set ns.tampers = ns.tampers + 1 %}{% if not o.passes %}{% set ns.caught = ns.caught + 1 %}{% endif %}{% endfor %}{% endfor %}
+<section class="checker" id="checker" aria-labelledby="checker-title">
+    <div class="wrap">
+        <div class="checker__head">
+            <h2 id="checker-title">Get one past the checker</h2>
+            <p>These five sentences are true of the 74 year old with heart failure. Change one and see whether the checker notices. Of the {{ ns.tampers }} changes here it catches {{ ns.caught }}.</p>
+        </div>
+        <div class="claims">
+        {% for c in show.checker %}
+            {% set i = loop.index %}
+            <article class="claim">
+                <fieldset>
+                    <legend>{{ c.name }}</legend>
+                    {% for o in c.options %}
+                    <label class="chip"><input type="radio" name="claim{{ i }}" value="{{ loop.index }}"{% if (i == 1 and loop.index == 2) or (i != 1 and loop.first) %} checked{% endif %}><span>{{ o.label }}</span></label>
+                    {% endfor %}
+                </fieldset>
+                <div class="claim__views" aria-live="polite">
+                {% for o in c.options %}
+                    <div class="claim__view {{ 'is-true' if o.true else ('is-missed' if o.passes else 'is-caught') }}">
+                        <p class="claim__text">{{ o.text[0] }}{% if o.text[1] %}<span>{{ o.text[1] }}</span>{% endif %}{{ o.text[2] }}</p>
+                        <p class="claim__verdict"><b>{{ 'Passes.' if o.true else ('Gets through.' if o.passes else 'Caught.') }}</b> {{ o.why }}</p>
+                        <div class="claim__note"><p class="sheet__section">{{ o.note.section }}</p><p class="note">{{ words(o.note.parts) }}</p></div>
+                    </div>
+                {% endfor %}
+                </div>
+            </article>
+        {% endfor %}
+        </div>
+        <p class="small">These are the rules this public site runs. The version on your own computer adds a second model that reads for meaning.</p>
+    </div>
+</section>
+
+{# ----------------------------------------------------------- 5. Results #}
+{% set right = show.results | selectattr('right') | list | length %}
+{% set before = show.results | selectattr('before') | list | length %}
+{% set kinds = [('answer', 'Answer from the note'), ('clarify', 'Ask which patient'), ('refuse', "Say it isn't there"), ('fda_lookup', 'Look up the drug label')] %}
+<section class="results" id="results" aria-labelledby="results-title">
+    <div class="wrap">
+        <div class="results__head">
+            <div>
+                <h2 id="results-title">How it did</h2>
+                <p>Forty new questions, asked once each. Every card is one of them, and a red cross means it got that one wrong. Pick a card to read it.</p>
+            </div>
+            <fieldset class="switch">
+                <legend class="sr-only">Which version</legend>
+                <label><input type="radio" name="version" value="before"><span>Before the rebuild</span></label>
+                <label><input type="radio" name="version" value="now" checked><span>Now</span></label>
+            </fieldset>
+            <p class="score score--now"><b>{{ right }}</b> of {{ show.results | length }} right</p>
+            <p class="score score--before"><b>{{ before }}</b> of {{ show.results | length }} right</p>
+        </div>
+        <div class="results__body">
+            <div class="drawers">
+            {% for kind, name in kinds %}
+                {% set cards = show.results | selectattr('kind', 'equalto', kind) | list %}
+                <fieldset class="drawer drawer--{{ kind }}">
+                    <legend>{{ name }} <span class="now">{{ cards | selectattr('right') | list | length }}/{{ cards | length }}</span><span class="before">{{ cards | selectattr('before') | list | length }}/{{ cards | length }}</span></legend>
+                    <div class="cards">
+                    {% for r in cards %}
+                        <label class="card{{ '' if r.right else ' now-wrong' }}{{ '' if r.before else ' before-wrong' }}">
+                            <input type="radio" name="card" data-q="{{ r.question }}" data-a="{{ r.answer or 'It looked up the drug label.' }}" data-now="{{ 'right' if r.right else 'wrong' }}" data-before="{{ 'right' if r.before else 'wrong' }}"{% if kind == 'answer' and loop.first %} checked{% endif %}>
+                            <span class="card__flip" aria-hidden="true"><i class="card__now"></i><i class="card__before"></i></span>
+                            <span class="sr-only">{{ r.question }} {{ 'Right' if r.right else 'Wrong' }} now, {{ 'right' if r.before else 'wrong' }} before.</span>
+                        </label>
+                    {% endfor %}
+                    </div>
+                </fieldset>
+            {% endfor %}
+            </div>
+            {% set first = show.results | selectattr('kind', 'equalto', 'answer') | first %}
+            <div class="reader sheet" aria-live="polite">
+                <p class="reader__q" id="reader-q">{{ first.question }}</p>
+                <p class="reader__a" id="reader-a">{{ first.answer }}</p>
+                <p class="reader__v" id="reader-v">Right now, wrong before.</p>
+            </div>
+        </div>
+        <p class="small">The questions were written after the rebuild and weren't used to tune it. They come from the same person and cover ten short made-up notes, so read this as a check that it works, not as proof for a hospital.</p>
+    </div>
+</section>
+
+{# ----------------------------------------------------- 6. Where it slips #}
+<section class="slips-up" id="misses" aria-labelledby="misses-title">
+    <div class="wrap">
+        <h2 id="misses-title">Where it still slips</h2>
+        <p class="slips-up__lead">These are the two it got wrong. Both times it was too careful: it had the answer and wouldn't say it.</p>
+        <div class="misses">
+            <article class="miss">
+                <h3>What dosage of pantoprazole did the gastrointestinal bleed patient go home on?</h3>
+                <p class="miss__said">It said it couldn't confirm a written answer, and showed the passage below.</p>
+                <div class="miss__note"><p class="sheet__section">Discharge Medications</p><p class="note"><mark>1. Pantoprazole 40 mg PO twice daily</mark></p></div>
+            </article>
+            <article class="miss">
+                <h3>Does the patient with new onset atrial fibrillation use illicit drugs?</h3>
+                <p class="miss__said">It said the note doesn't mention it. It does.</p>
+                <div class="miss__note"><p class="sheet__section">Social History</p><p class="note">Non-smoker, moderate alcohol use, <mark>denies illicit drug use.</mark></p></div>
+            </article>
+        </div>
+    </div>
+</section>
+
+{# ------------------------------------------------- 7. The locked cabinet #}
+<section class="cabinet" id="cabinet" aria-labelledby="cabinet-title">
+    <img class="cabinet__art" src="{{ asset('room/cabinet.webp') }}" width="1900" height="1267" alt="An open rack of folders in the sun, next to a steel cabinet with a padlock." loading="lazy">
+    <div class="cabinet__copy">
+        <h2 id="cabinet-title">Real notes stay locked up</h2>
+        <p>The open rack is this website: ten made-up patients, free for anyone to read.</p>
+        <p>The cabinet is the version that runs on real hospital notes. Their licence doesn't allow publishing them, so they stay on one computer. A local model answers there, and the notes are never sent to Gemini.</p>
+    </div>
+</section>
+
+{# ------------------------------------------------------------- 8. Close #}
+<section class="close" id="close" aria-labelledby="close-title">
+    <div class="close__stage">
+        <div class="scene__world" aria-hidden="true">
+            <img class="scene__room" src="{{ asset('room/room.webp') }}" width="2200" height="1242" alt="" loading="lazy">
+            <img class="scene__desk" src="{{ asset('room/desk.webp') }}" width="1068" height="555" alt="" loading="lazy">
+            <img class="scene__room scene__dusk" src="{{ asset('room/dusk.webp') }}" width="2000" height="1129" alt="" loading="lazy">
+        </div>
+        <div class="close__copy">
+            <h2 id="close-title">The desk is open late</h2>
+            <p>Pick any of the ten folders and ask it something. Try to catch it out.</p>
+            <p class="close__links"><a class="button button--light" href="/room#assistant-panel">Open the records room</a> <a class="text-link" href="https://github.com/abinashprasana/clinical-rag-mimic" target="_blank" rel="noopener noreferrer">Read the source code<span class="sr-only"> (opens in a new tab)</span></a></p>
+        </div>
+    </div>
+</section>
+</main>
+
+<footer class="foot">
+    <div class="wrap">
+        <p>A portfolio project. Don't use it for medical decisions. It has no connection to the Mayo Clinic.</p>
+        <p>Artwork made with AI image tools. Drug labels come from openFDA.</p>
+    </div>
+</footer>
+</body>
+</html>

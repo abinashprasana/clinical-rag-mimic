@@ -133,7 +133,7 @@ function expectDepthWithinCap(offsets) {
 }
 
 async function gotoLanding(page, mode = "local", options = {}) {
-  const response = await page.goto(`/?mode=${mode}`, options);
+  const response = await page.goto(`/room?mode=${mode}`, options);
   expect(response).not.toBeNull();
   await expect(page.locator("#landing")).toBeVisible();
   await expect(page.locator("#app-shell")).toBeHidden();
@@ -181,7 +181,7 @@ async function gotoApp(page, options) {
   // before the existing app-shell/tabs/chat UI is reachable -- every test
   // below exercises that existing UI, so navigate through the landing CTA
   // here once rather than repeating it in every test.
-  await page.goto("/", options);
+  await page.goto("/room", options);
   await page.click("[data-enter-app]");
   await page.locator("#app-shell").waitFor({ state: "visible" });
   // Let the shell's own entrance animation (see app.js enterApp, 240ms)
@@ -429,7 +429,7 @@ test("case study remains readable and navigable when JavaScript is disabled", as
   });
   const page = await context.newPage();
   try {
-    await page.goto("/?mode=public", { waitUntil: "domcontentloaded" });
+    await page.goto("/room?mode=public", { waitUntil: "domcontentloaded" });
     await expect(page.locator("#landing")).toBeVisible();
     await expect(page.locator("#app-shell")).toBeHidden();
     await expect(page.getByRole("heading", {
@@ -1100,7 +1100,7 @@ test("case study shows held-out rows with intervals and the retrieval before and
 
 test("golden set rows and tables show a pending state without a summary", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto("/?mode=local&eval=pending");
+  await page.goto("/room?mode=local&eval=pending");
   const golden = page.locator("#case-evidence .dataset-result--golden");
   await expect(golden).toHaveCount(3);
   for (const row of await golden.all()) {
