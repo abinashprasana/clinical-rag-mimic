@@ -1,5 +1,9 @@
 # Evidence Aperture identity
 
+> The older logo. It is only used in the workspace at `/room` until that is
+> redesigned. The current logo, and the browser tab icon, are described in
+> [RECORDS-LOGO.md](RECORDS-LOGO.md).
+
 Evidence Aperture represents clinical records opening around one focused, reviewable evidence window. The mark identifies evidence inspection; it never communicates diagnosis, approval, certainty, or clinical status.
 
 ## Master artwork

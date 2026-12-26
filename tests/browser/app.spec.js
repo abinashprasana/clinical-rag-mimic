@@ -581,7 +581,7 @@ test("Evidence Aperture has one accessible brand name and deployable SVG assets"
   await expect(page.locator(".overview-watermark")).toHaveAttribute("src", /\/static\/brand\/evidence-aperture-on-dark\.svg$/);
   await expect(page.locator(".overview-watermark")).toHaveAttribute("width", "320");
   await expect(page.locator(".overview-watermark")).toHaveAttribute("height", "320");
-  const assetPaths = [new URL(faviconHref, page.url()).pathname, ...brandAssetPaths];
+  const assetPaths = brandAssetPaths;   // the tab icon is the new logo, checked in landing.spec.js
   const assetSources = new Map();
   let familyBytes = 0;
   for (const path of assetPaths) {

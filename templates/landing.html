@@ -1,6 +1,7 @@
 {%- macro asset(name) %}{{ url_for('static', filename=name) }}{% endmacro -%}
 {%- macro words(parts) %}{% for text, marked in parts %}{% if marked %}<mark>{{ text }}</mark>{% else %}{{ text }}{% endif %}{% endfor %}{% endmacro -%}
-{%- macro mark_logo() %}<svg class="logo" viewBox="0 0 32 32" width="28" height="28" aria-hidden="true" focusable="false"><path d="M14 5H7Q5 5 5 7V23Q5 25 7 25H14M18 8H25Q27 8 27 10V24Q27 26 25 26H18M13 16H19"/><rect x="10" y="11" width="12" height="10" rx="2"/></svg>{% endmacro -%}
+{#- The shapes come from scripts/build_logo.py. -#}
+{%- macro mark_logo() %}<svg class="logo" viewBox="0 0 32 32" width="34" height="34" aria-hidden="true" focusable="false"><path d="M2 6.5A2.5 2.5 0 0 1 4.5 4H10.2A2.5 2.5 0 0 1 12.2 5L14.5 8H25A1 1 0 0 1 26 9V13A1 1 0 0 1 25 14H8V22H25A1 1 0 0 1 26 23V27A1 1 0 0 1 25 28H4.5A2.5 2.5 0 0 1 2 25.5Z"/><path class="logo__lid" d="M7 13H26V23H7Z"/><path class="logo__line" d="M10 16H30L28.6 20H10Z"/></svg>{% endmacro -%}
 {%- set folders = show.folders -%}
 {%- set story = show.answers[0] -%}
 <!doctype html>
@@ -72,7 +73,7 @@
                 </div>
             </div>
             <div class="folder__cover">
-                <div class="folder__front" aria-hidden="true"><span>{{ f.age }} year old<br>{{ f.label }}</span></div>
+                <div class="folder__front" aria-hidden="true"><span>{{ f.age }} year old<br>{{ f.label }}</span>{{ mark_logo() }}</div>
                 <div class="folder__inside">
                     <div class="answer">
                         <p class="answer__label">Answer</p>
@@ -300,6 +301,7 @@
 
 <footer class="foot">
     <div class="wrap">
+        <p class="foot__name">{{ mark_logo() }}Clinical Evidence Assistant</p>
         <p>A portfolio project. Don't use it for medical decisions. It has no connection to the Mayo Clinic.</p>
         <p>Artwork made with AI image tools. Drug labels come from openFDA.</p>
     </div>

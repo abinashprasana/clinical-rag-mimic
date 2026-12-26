@@ -69,11 +69,25 @@ main:focus { outline: 0; }
 
 .bar { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: var(--bar); padding-inline: var(--edge); background: var(--paper); border-bottom: 1px solid var(--rule); }
 .bar__name { display: flex; align-items: center; gap: .625rem; color: var(--ink); font: 400 1.5rem/1 var(--display); letter-spacing: .015em; text-decoration: none; white-space: nowrap; }
-.logo { fill: none; stroke: var(--deep); stroke-width: 2; stroke-linecap: square; stroke-linejoin: round; flex: none; }
+/* The logo: a records folder cut into a C, and the line in it that makes an E.
+   It opens once when the page loads. */
+.logo { fill: var(--deep); flex: none; overflow: visible; }
+.logo__line { fill: #ffd93b; transform-origin: 10px 0; }
+.logo__lid { transform: scaleX(0); transform-origin: 7px 0; }
+@media (prefers-reduced-motion: no-preference) {
+    .bar .logo__lid { animation: logo-lid .55s .3s var(--in-out) backwards; }
+    .bar .logo__line { animation: logo-line .75s .62s var(--settle) backwards; }
+    .bar__name:is(:hover, :focus-visible) .logo__line { animation: logo-line .75s .62s var(--settle) backwards, logo-again .6s var(--settle); }
+}
+@keyframes logo-lid { from { transform: scaleX(1); } }
+@keyframes logo-line { from { transform: scaleX(0); } }
+@keyframes logo-again { from { transform: scaleX(0); } }
 .bar nav { display: flex; align-items: center; gap: clamp(.75rem, 2vw, 1.75rem); font-size: 1rem; }
 .bar nav a:not(.button) { color: var(--ink); text-decoration: none; padding-block: .6rem; }
 .bar nav a:not(.button):hover { text-decoration: underline; }
 .foot { background: var(--night); color: var(--mist); padding-block: 1.75rem; font-size: .9375rem; }
+.foot .logo { fill: var(--paper); }
+.foot__name { display: flex; align-items: center; gap: .625rem; flex-basis: 100%; color: var(--paper); font: 400 1.75rem/1 var(--display); letter-spacing: .012em; }
 .foot .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem 2rem; }
 
 @media (max-width: 760px) {
@@ -85,4 +99,6 @@ main:focus { outline: 0; }
 @media (forced-colors: active) {
     .button, .sheet { border: 1px solid; }
     mark { forced-color-adjust: none; color: #17212b; }
+    .logo, .foot .logo { fill: CanvasText; }
+    .logo__line { fill: Highlight; }
 }

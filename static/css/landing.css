@@ -42,6 +42,9 @@
 .folder__cover { transform-style: preserve-3d; transform-origin: 1.5% 50%; transform: rotateY(-176deg); }
 .folder__front, .folder__inside { backface-visibility: hidden; }
 .folder__front span { position: absolute; left: 14%; right: 14%; top: 30%; padding: .75rem; background: var(--paper); text-align: center; font-weight: 700; line-height: 1.3; }
+/* Printed on the card, so one ink. */
+.folder__front .logo { position: absolute; left: 50%; bottom: 13%; width: 24%; height: auto; translate: -50% 0; fill: var(--ink); opacity: .62; }
+.folder__front .logo__line { fill: inherit; }
 .folder__inside { transform: rotateY(180deg); }
 .folder__inside::before { content: ""; position: absolute; inset: 0; filter: brightness(1.07) saturate(.8); }
 .answer { position: absolute; left: 7%; right: 8%; top: 16%; padding: 1rem 1.125rem 1.125rem; background: var(--paper); rotate: -1.4deg; font-size: 1.1875rem; line-height: 1.4; box-shadow: 0 8px 14px -8px rgb(23 33 43 / .5); }

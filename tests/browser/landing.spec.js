@@ -156,3 +156,24 @@ test("choices stay visible in forced colours", async ({ page }) => {
   const colour = (selector) => page.locator(selector).first().evaluate((e) => getComputedStyle(e).backgroundColor);
   expect(await colour('[name="hero"]:checked + span')).not.toBe(await colour('[name="hero"]:not(:checked) + span'));
 });
+
+test("the logo opens once, ends on the still mark and matches its file", async ({ page, request }) => {
+  await page.goto("/");
+  const logo = page.locator(".bar .logo");
+  await page.waitForTimeout(1700);
+  await expect(logo.locator(".logo__line")).toHaveCSS("transform", "none");
+  await expect(logo.locator(".logo__lid")).toHaveCSS("transform", "matrix(0, 0, 0, 1, 0, 0)");
+  expect(await logo.evaluate((e) => e.getAnimations({ subtree: true }).filter((a) => a.playState === "running").length)).toBe(0);
+  const file = await (await request.get("/static/brand/records-mark.svg")).text();
+  for (const d of await logo.locator("path:not(.logo__lid)").evaluateAll((paths) => paths.map((p) => p.getAttribute("d")))) expect(file).toContain(`d="${d}"`);
+});
+
+test("logo files are safe, self-contained images", async ({ request }) => {
+  for (const name of ["favicon", "brand/records-mark", "brand/records-mark-on-dark", "brand/records-mark-one-colour", "brand/records-logo", "brand/records-logo-on-dark"]) {
+    const response = await request.get(`/static/${name}.svg`);
+    expect(response.headers()["content-type"]).toContain("image/svg+xml");
+    const source = await response.text();
+    expect(source).not.toMatch(/<(?:script|style|filter|foreignObject|image)\b|\sstyle=|(?:href|src)=/i);
+    expect(source).toContain('aria-label="Clinical Evidence Assistant"');
+  }
+});
