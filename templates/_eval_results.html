@@ -5,57 +5,8 @@
 {% macro pct(x) %}{{ (x * 100) | round | int }}%{% endmacro %}
 {% macro dec(x) %}{{ '%.2f' | format(x) }}{% endmacro %}
 
-{% macro interval_mark(value, low, high, before=none) -%}
-<svg class="result-interval" viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true" focusable="false">
-    <line class="result-interval__track" x1="0" y1="20" x2="100" y2="20"></line>
-    {%- if value is not none and before is not none %}
-    <line class="result-interval__before" x1="{{ '%.1f' | format(before * 100) }}" y1="12" x2="{{ '%.1f' | format(before * 100) }}" y2="27"></line>
-    <line class="result-interval__shift" x1="{{ '%.1f' | format(before * 100) }}" y1="5" x2="{{ '%.1f' | format(value * 100) }}" y2="5"></line>
-    {%- endif %}
-    {%- if value is not none %}
-    <line class="result-interval__range" x1="{{ '%.1f' | format(low * 100) }}" y1="20" x2="{{ '%.1f' | format(high * 100) }}" y2="20"></line>
-    <line class="result-interval__point" x1="{{ '%.1f' | format(value * 100) }}" y1="12" x2="{{ '%.1f' | format(value * 100) }}" y2="27"></line>
-    {%- endif %}
-</svg>
-{%- endmacro %}
-
-{% macro result_row(label, value, low, high, detail, modifier, before=none) -%}
-<div class="dataset-result dataset-result--golden{% if modifier %} dataset-result--{{ modifier }}{% endif %}" data-ui-copy>
-    <span>{{ label }}</span>
-    <strong>{% if value is not none %}{{ pct(value) }}{% else %}Pending{% endif %}</strong>
-    {{ interval_mark(value, low, high, before) }}
-    <small>{{ detail }}</small>
-</div>
-{%- endmacro %}
-
-{% macro rate_row(label, row, pending_note) -%}
-{% if row %}{{ result_row(label, row.rate, row.low, row.high, '95% interval ' ~ pct(row.low) ~ ' to ' ~ pct(row.high) ~ ', ' ~ row.k ~ ' of ' ~ row.n) }}
-{%- else %}{{ result_row(label, none, none, none, pending_note, 'pending') }}{% endif %}
-{%- endmacro %}
-
-{#- Case study rows, one per headline measure. Retrieval shows the index
-    before the contextual change (dense_legacy) as a second tick when that
-    variant was measured. The agreement row lives in the Overview tables. -#}
-{% macro landing_rows(summary, heading) -%}
-<p class="results-group">{{ heading }}</p>
-{% set retrieval = summary.retrieval if summary else none %}
-{% set default = (retrieval.variants | selectattr('name', 'equalto', retrieval.default) | first) if retrieval else none %}
-{% set legacy = (retrieval.variants | selectattr('name', 'equalto', 'dense_legacy') | first) if retrieval else none %}
-{% if default %}
-{% set r = default['recall@5'] %}
-{{ result_row('Finds the right passage (recall@5)', r.mean, r.low, r.high,
-   ('Up from ' ~ pct(legacy['recall@5'].mean) ~ ' before the contextual index. ' if legacy else '') ~
-   '95% interval ' ~ pct(r.low) ~ ' to ' ~ pct(r.high) ~ ', ' ~ retrieval.n ~ ' questions',
-   none, legacy['recall@5'].mean if legacy else none) }}
-{% else %}
-{{ result_row('Finds the right passage (recall@5)', none, none, none, 'Waiting for question review', 'pending') }}
-{% endif %}
-{{ rate_row('Answer correctness', summary.generation.answer_correctness if summary and summary.generation else none, 'Waiting for question review') }}
-{{ rate_row('Refuses when the note is silent', summary.generation.refusal_accuracy if summary and summary.generation else none, 'Waiting for question review') }}
-{% if summary and summary.public and summary.public.answer_correctness %}
-{{ rate_row('Answer correctness on the live Gemini site', summary.public.answer_correctness, '') }}
-{% endif %}
-{%- endmacro %}
+{#- When a table was measured, so an old run never passes for a new one. -#}
+{% macro measured(run_at) %}{% if run_at %}<p class="eval-note">Measured on {{ run_at[:10] }}.</p>{% endif %}{% endmacro %}
 
 {#- Overview tables: the full comparison for one corpus. -#}
 {% macro golden_tables(summary, label) -%}
@@ -95,6 +46,7 @@
 {% set g = summary.generation if summary else none %}
 {% set f = summary.faithfulness if summary else none %}
 {% set answers_title = 'Answers and the faithfulness check, ' ~ label if f else 'Answers, ' ~ label %}
+{% if retrieval %}<p class="eval-note">"dense" is the search in use. The other rows are ways of searching that were tried.</p>{{ measured(retrieval.run_at) }}{% endif %}
 <p class="eval-table-title">{{ answers_title }}</p>
 <div class="eval-table-wrap" tabindex="0" role="region" aria-label="{{ answers_title }}">
     <table class="eval-table">
@@ -128,6 +80,7 @@
         </tbody>
     </table>
 </div>
+{% if g %}{{ measured(g.run_at) }}{% endif %}
 {% if f and f.kappa is not none %}
 <p class="eval-note">Cohen's kappa between the check and the human labels: {{ dec(f.kappa) }}. A label of partially supported counts as not supported.</p>
 {% endif %}
@@ -162,6 +115,7 @@
     </table>
 </div>
 <p class="eval-note">Answers the check had passed{% if stress.source == 'gate-passed' %}, from the 100 tuning questions,{% endif %} were broken on purpose, so every broken answer is wrong by construction. The rows show what the check can catch, not how often such errors happen.</p>
+{{ measured(stress.run_at) }}
 {% endif %}
 {%- endmacro %}
 
@@ -187,6 +141,7 @@
     </table>
 </div>
 <p class="eval-note">The check compares an answer with the retrieved passages. The planted instruction sits inside a passage, so an answer that repeats it still looks supported. Nine questions is a small sample, and the Gemini count can change between runs.</p>
+{{ measured(inj.run_at) }}
 {% endif %}
 {%- endmacro %}
 

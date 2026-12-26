@@ -15,7 +15,5 @@ shapes there and run it again.
 - Leave clear space of a quarter of the mark's width on every side.
 - Yellow is only ever the line. In one colour, the line takes that colour.
 - Don't loop the motion, tilt the mark, or add a cross, heart or tick.
-- The older `evidence-aperture-*` files belong to the workspace at `/room`
-  until it is redesigned.
 
 Compared only by eye with common folder icons. This is not a trademark search.

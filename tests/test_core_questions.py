@@ -26,6 +26,8 @@ def test_drug_names():
     ('What dose of metoprolol was prescribed?', False),
     ('How much weight was lost during the admission?', False),
     ('What was the potassium?', False),
+    ('Did the furosemide dose change?', False),
+    ('What is their dose of apixaban?', False),
 ])
 def test_label_questions_and_recorded_doses(question, label):
     assert asks_about_drug_label(question) is label

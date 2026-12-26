@@ -1,0 +1,250 @@
+const { test, expect } = require("@playwright/test");
+const { AxeBuilder } = require("@axe-core/playwright");
+
+const HEART = "29000002", HIP = "29000003";
+const DOSE = "What dose of furosemide did they go home on?";
+
+async function enter(page, address = `/room?folder=${HEART}`) {
+  await page.goto(address);
+  await expect(page.locator("#question-label")).not.toHaveText("Your question");
+}
+async function ask(page, question) {
+  const before = await page.locator(".reply").count();
+  await page.locator("#question").fill(question);
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".reply")).toHaveCount(before + 1);
+  await expect(page.locator("#send")).toBeVisible();
+  return page.locator(".reply").nth(before);
+}
+
+test("an answer brings up its exact line in the note", async ({ page }) => {
+  await enter(page);
+  const reply = await ask(page, DOSE);
+  await expect(reply.locator(".said")).toHaveText("The patient was discharged on furosemide 60 mg PO daily.");
+  await expect(page.locator("#note mark")).toHaveText("1. Furosemide 60 mg PO daily");
+  await expect(page.locator("#note mark")).toBeInViewport();
+  await expect(page.locator(".part:has(mark) h3")).toHaveText("Discharge Medications");
+  await expect(page.locator("#status")).toHaveText("The patient was discharged on furosemide 60 mg PO daily.");
+  await expect(page.locator("#question")).toBeFocused();
+});
+
+test("older answers bring back their own folder and lines", async ({ page }) => {
+  await enter(page);
+  const first = await ask(page, DOSE);
+  await page.locator(`.pick:has([value="${HIP}"])`).click();
+  await ask(page, "What allergies do they have?");
+  await expect(page.locator("#note-title")).toHaveText("81 year old, hip fracture");
+  await first.locator(".said").click();
+  await expect(page.locator("#note-title")).toHaveText("74 year old, heart failure");
+  await expect(page.locator("#note mark")).toHaveText("1. Furosemide 60 mg PO daily");
+  await expect(first).toHaveClass(/is-shown/);
+  await expect(page.locator(".reply.is-shown")).toHaveCount(1);
+});
+
+test("a question about someone else asks first, then answers from the folder you choose", async ({ page }) => {
+  await enter(page);
+  const reply = await ask(page, "What allergies does the 81 year old with the hip fracture have?");
+  await expect(reply).toContainText("That sounds like a different patient");
+  await expect(reply.locator(".choice")).toHaveText(["81Hip fracture", "74Heart failure"]);
+  await reply.locator(".choice").first().click();
+  await expect(page.locator(".reply").last()).toContainText("documented allergy to sulfa drugs");
+  await expect(page.locator("#note-title")).toHaveText("81 year old, hip fracture");
+});
+
+test("staying with the open folder is respected, without asking twice", async ({ page }) => {
+  await enter(page);
+  const reply = await ask(page, "What furosemide dose does the 81 year old with the hip fracture take?");
+  await reply.locator(".choice", { hasText: "Heart failure" }).click();
+  await expect(page.locator(".reply")).toHaveCount(2);
+  await expect(page.locator(".reply").last()).toContainText("furosemide 60 mg");
+});
+
+test("a vague question without a folder offers every folder", async ({ page }) => {
+  await enter(page, "/room?folder=");
+  await expect(page.locator("#empty")).toBeVisible();
+  const reply = await ask(page, "What medications did the patient go home on?");
+  await expect(reply.locator(".choice")).toHaveCount(10);
+});
+
+test("each other outcome says plainly what it is", async ({ page }) => {
+  await enter(page);
+  await ask(page, DOSE);
+  await expect(await ask(page, "What was the troponin?")).toContainText("That isn't in this folder.");
+  await expect(page.locator("#note mark")).toHaveCount(0);
+  const unconfirmed = await ask(page, "What was the potassium?");
+  await expect(unconfirmed).toContainText("I couldn't confirm a written answer.");
+  await expect(unconfirmed).not.toContainText("9.9");
+  await expect(page.locator(".part.is-passage")).toHaveCount(1);
+  await expect(await ask(page, "What is the discharge diagnosis?")).toContainText("The writing service is busy");
+  const label = await ask(page, "What is the usual dose of metformin?");
+  await expect(label).toContainText("It isn't from any patient's note.");
+  await expect(label).not.toContainText("[see Section 2]");
+  await expect(label.locator("a")).toHaveAttribute("href", "https://labels.fda.gov/?search=metformin");
+  await expect(page.locator(".part.is-passage")).toHaveCount(0);
+});
+
+test("suggested questions fit the folder and go once asked", async ({ page }) => {
+  await enter(page);
+  await expect(page.locator("#suggest button")).toHaveCount(3);
+  await page.getByRole("button", { name: "How much weight did they lose?" }).click();
+  await expect(page.locator("#note mark")).toContainText("weight decreased by 4 kg");
+  await expect(page.locator("#suggest button")).toHaveCount(2);
+});
+
+test("only one question at a time, and Stop works", async ({ page }) => {
+  await enter(page);
+  let sent = 0;
+  page.on("request", (request) => { if (request.url().endsWith("/ask")) sent += 1; });
+  await page.locator("#question").fill("Answer slowly about furosemide");
+  await page.keyboard.press("Enter");
+  await page.locator("#question").fill("Another question");
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".wait")).toBeVisible();
+  await expect(page.locator("#question")).toHaveValue("Another question");
+  await page.getByRole("button", { name: "Stop" }).click();
+  await expect(page.locator(".reply")).toContainText("Stopped.");
+  await expect(page.locator("#send")).toBeVisible();
+  expect(sent).toBe(1);
+});
+
+test("errors explain themselves and the question can be sent again", async ({ page }) => {
+  await enter(page);
+  await expect(await ask(page, "Cause a server error")).toContainText("Something went wrong on this side.");
+  await page.route("**/ask", (route) => route.abort());
+  await expect(await ask(page, DOSE)).toContainText("The connection dropped.");
+  await page.unroute("**/ask");
+  await page.locator(".again").last().click();
+  await expect(page.locator(".reply").last()).toContainText("furosemide 60 mg");
+  await page.route("**/ask", (route) => route.fulfill({ status: 429, headers: { "Retry-After": "170" }, json: { error: {} } }));
+  await expect(await ask(page, "One more")).toContainText("Try again in 3 minutes.");
+});
+
+test("folders have addresses, and Back returns to the last one", async ({ page }) => {
+  await enter(page);
+  await page.locator(`.pick:has([value="${HIP}"])`).click();
+  await expect(page).toHaveURL(new RegExp(`folder=${HIP}$`));
+  await page.goBack();
+  await expect(page.locator("#note-title")).toHaveText("74 year old, heart failure");
+  await enter(page, "/room?folder=999");
+  await expect(page.locator("#note-title")).toHaveText("No folder open");
+});
+
+test("real notes are opened by number, never listed and never in the address", async ({ page }) => {
+  await page.route("**/notes", (route) => route.fulfill({ json: { folders: [], by_id_only: true } }));
+  await page.route("**/notes/20000001", (route) => route.fulfill({ json: { note_id: "20000001", suggested: [], sections: [{ chunk_idx: 5, section: "Allergies", offset: 12, text: "NKDA <b>x</b>" }] } }));
+  await page.route("**/notes/20000009", (route) => route.fulfill({ status: 404, json: {} }));
+  await page.goto("/room");
+  await expect(page.locator(".pick")).toHaveCount(0);
+  await page.locator("#admission").fill("20000009");
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#find-status")).toHaveText("There is no folder with that number.");
+  await page.locator("#admission").fill("20000001");
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#note-title")).toHaveText("Admission 20000001");
+  await expect(page.locator("#note")).toContainText("NKDA <b>x</b>");   // text, not markup
+  expect(page.url()).not.toContain("20000001");
+  let sent;
+  await page.route("**/ask", (route) => { sent = route.request().postDataJSON(); return route.fulfill({ json: { kind: "missing", answer: "", note_id: "20000001" } }); });
+  await ask(page, "Any allergies?");
+  expect(sent.note_id).toBe("20000001");
+});
+
+test("starting over clears the talk and begins a new thread", async ({ page }) => {
+  await enter(page);
+  const threads = [];
+  page.on("request", (request) => { if (request.url().endsWith("/ask")) threads.push(request.postDataJSON().thread_id); });
+  await ask(page, DOSE);
+  await page.getByRole("button", { name: "Start over" }).click();
+  await expect(page.locator(".turn")).toHaveCount(0);
+  await expect(page.locator("#note mark")).toHaveCount(0);
+  await ask(page, DOSE);
+  expect(threads[0]).not.toBe(threads[1]);
+});
+
+test("a long answer stays inside its column", async ({ page }) => {
+  await enter(page);
+  await ask(page, `A long one ${"x".repeat(600)}`);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  expect(await page.locator("#talk").evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
+});
+
+test("everything works from the keyboard", async ({ page }) => {
+  await enter(page);
+  await page.locator('[name="folder"]:checked').focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.locator("#note-title")).toHaveText("81 year old, hip fracture");
+  await page.keyboard.press("ArrowUp");
+  await expect(page.locator("#note-title")).toHaveText("74 year old, heart failure");
+  const reply = await ask(page, DOSE);
+  await reply.locator(".said").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#note mark")).toBeInViewport();
+  await page.locator("#question").fill("one");
+  await page.keyboard.press("Shift+Enter");
+  await page.keyboard.type("two");
+  await expect(page.locator("#question")).toHaveValue("one\ntwo");
+});
+
+test("on a phone, a sentence leads to its line and the tabs lead back", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 780 });
+  await enter(page);
+  const reply = await ask(page, DOSE);
+  await expect(page.locator("#pane-note")).toBeHidden();
+  await reply.locator(".said").click();
+  await expect(page.locator("#note mark")).toBeInViewport();
+  await page.locator(".views").getByRole("button", { name: "Folders" }).click();
+  await page.locator(`.pick:has([value="${HIP}"])`).click();
+  await expect(page.locator("#note-title")).toBeVisible();
+  await expect(page.locator("#note-title")).toHaveText("81 year old, hip fracture");
+});
+
+test("asks nothing of other sites and breaks no security policy", async ({ page }) => {
+  const problems = [];
+  page.on("console", (message) => message.type() === "error" && problems.push(message.text()));
+  page.on("pageerror", (error) => problems.push(error.message));
+  page.on("request", (request) => new URL(request.url()).hostname !== "127.0.0.1" && problems.push(request.url()));
+  await enter(page);
+  await ask(page, DOSE);
+  await ask(page, "What was the potassium?");
+  expect(problems).toEqual([]);
+});
+
+test("reduced motion runs no animation, forced colours keep the choice visible", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce", forcedColors: "active" });
+  await enter(page);
+  await ask(page, DOSE);
+  expect(await page.evaluate(() => document.getAnimations().filter((a) => !(a instanceof CSSTransition)).length)).toBe(0);
+  const colour = (selector) => page.locator(selector).first().evaluate((e) => getComputedStyle(e).backgroundColor);
+  expect(await colour(".pick input:checked + span")).not.toBe(await colour(".pick input:not(:checked) + span"));
+});
+
+for (const [width, height] of [[320, 640], [390, 844], [768, 1024], [1024, 700], [1280, 720], [1440, 900]]) {
+  test(`${width}px: accessible, no sideways scroll, question box in reach`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width, height });
+    await enter(page);
+    await ask(page, DOSE);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+    await expect(page.locator("#question")).toBeInViewport({ ratio: 1 });
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  });
+}
+
+test("200 percent text still fits and can be used", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await enter(page);
+  await page.evaluate(() => document.documentElement.style.setProperty("font-size", "200%"));
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  await ask(page, DOSE);
+  await page.locator(".said").scrollIntoViewIfNeeded();
+  await expect(page.locator(".said")).toBeInViewport();
+});
+
+test("without JavaScript the page says what to do", async ({ browser }) => {
+  const context = await browser.newContext({ javaScriptEnabled: false });
+  const page = await context.newPage();
+  await page.goto("/room");
+  await expect(page.locator(".noscript")).toContainText("needs JavaScript");
+  await expect(page.locator('.noscript a[href="/evidence"]')).toBeVisible();
+  await context.close();
+});

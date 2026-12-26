@@ -37,5 +37,7 @@ class AgentState(TypedDict, total=False):
     final_answer: Optional[str]
     citations: list[dict]
     tool_used: Optional[str]                    # what respond_node reports to the UI
+    note_confirmed: bool                        # the user has said the open folder is the right one
+    choices: list[str]                          # admissions the question could mean, with a clarification
     needs_clarification: bool
     clarification_question: Optional[str]

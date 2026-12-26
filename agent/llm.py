@@ -12,6 +12,7 @@ local rule instead.
 """
 import json
 import logging
+import threading
 from google import genai
 from google.genai import types
 import config
@@ -23,6 +24,7 @@ _FABRICATED = {str(note['hadm_id']) for note in DEMO_NOTES}
 _corpus_is_fabricated = False
 _client = None
 _client_checked = False
+_client_lock = threading.Lock()
 _TIMEOUT_MS = config.GEMINI_TIMEOUT_SECONDS * 1000
 
 
@@ -44,9 +46,12 @@ def get_client():
         return None
     if _client_checked:
         return _client
-    _client_checked = True
-    if config.GEMINI_API_KEY:
-        _client = genai.Client(api_key=config.GEMINI_API_KEY)
+    # Connecting takes about a second. Whoever asks meanwhile waits for it.
+    with _client_lock:
+        if not _client_checked:
+            if config.GEMINI_API_KEY:
+                _client = genai.Client(api_key=config.GEMINI_API_KEY)
+            _client_checked = True
     return _client
 
 

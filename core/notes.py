@@ -8,7 +8,7 @@ description has to fit the chosen note. Otherwise the caller asks.
 
 No heavy dependencies: the public runtime uses this too.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import re
 
 import config
@@ -76,10 +76,12 @@ MAX_TIED = 3
 class Choice:
     """The admission a question is about, or why there isn't one: 'vague' (it
     names nobody), 'unknown' (nobody fits), 'close' (several fit) or
-    'several' (it names more than one patient)."""
+    'several' (it names more than one patient) or 'other' (it describes someone
+    other than the patient whose folder is open)."""
     note_id: str | None
     problem: str | None = None
     fitting: int = 0   # how many admissions the description fits, for 'close'
+    candidates: list = field(default_factory=list)   # the admissions it could mean
 
 
 class NoteDirectory:
@@ -152,10 +154,9 @@ class NoteDirectory:
             notes = set().union(*(self.subjects.get(i, {i} & self.words.keys()) for i in ids))
             if not notes:
                 return Choice(None, 'unknown')
-            return Choice(notes.pop()) if len(notes) == 1 else Choice(None, 'several')
+            return Choice(notes.pop()) if len(notes) == 1 else Choice(None, 'several', candidates=sorted(notes))
 
-        fits = [self._fitting(match.group(0)) for match in _PATIENT.finditer(question)]
-        fits = [f for f in fits if f is not None]
+        fits = self._described(question)
         if not fits:
             by_condition = self._by_condition(question)
             if by_condition is None:
@@ -165,7 +166,7 @@ class NoteDirectory:
             return Choice(None, 'unknown')
         together = set.intersection(*(set(f) for f in fits))
         if not together:
-            return Choice(None, 'several')
+            return Choice(None, 'several', candidates=sorted(set().union(*fits)))
         total = {note_id: sum(f[note_id] for f in fits) for note_id in together}
         best = [note_id for note_id, n in total.items() if n == max(total.values())]
         if len(best) > 1:
@@ -177,16 +178,35 @@ class NoteDirectory:
         if len(best) == 1:
             return Choice(best[0])
         if len(best) > MAX_TIED:
-            return Choice(None, 'close', len(best))
+            return Choice(None, 'close', len(best), sorted(best))
 
         similarity = scores()
         ranked = sorted(best, key=lambda n: -similarity.get(n, -1.0))
         if similarity.get(ranked[0], -1.0) - similarity.get(ranked[1], -1.0) < config.NOTE_MATCH_MARGIN:
-            return Choice(None, 'close', len(best))
+            return Choice(None, 'close', len(best), sorted(best))
         return Choice(ranked[0])
+
+    def _described(self, question):
+        """_fitting() for each patient the question describes."""
+        fits = [self._fitting(match.group(0)) for match in _PATIENT.finditer(question)]
+        return [f for f in fits if f is not None]
+
+    def someone_else(self, question, open_note):
+        """A Choice when the question describes or numbers patients in the
+        index and none of them is the one whose folder is open. Answering "the
+        81 year old's allergies" from another patient's note would be the
+        worst mistake this program could make, so it asks."""
+        ids = _ID.findall(question)
+        named = [set().union(*(self.subjects.get(i, {i} & self.words.keys()) for i in ids))] if ids else self._described(question)
+        for fits in named:
+            if fits and str(open_note) not in fits:
+                return Choice(None, 'other', len(fits), sorted(fits, key=lambda n: -(fits[n] if isinstance(fits, dict) else 0)))
+        return None
 
     def ask(self, choice):
         """The question back to the user when choose() found no one."""
+        if choice.problem == 'other':
+            return _ASK['other']
         hint = ('an age, a condition or an admission ID, for example "the 68 year old with pneumonia"'
                 if any(self.ages.values()) else 'an admission ID, or more of what the patient came in with')
         return f"{_ASK[choice.problem].format(n=choice.fitting)} Add {hint}."
@@ -197,4 +217,5 @@ _ASK = {
     'unknown': 'I could not find a patient who fits that description. Which patient do you mean?',
     'close': '{n} patients fit that description. Which one do you mean?',
     'several': 'I answer about one patient at a time. Which patient should I start with?',
+    'other': 'That sounds like a different patient from the folder that is open. Which one do you mean?',
 }

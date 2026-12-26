@@ -52,17 +52,16 @@ def test_get_index_passes_non_sensitive_metadata_and_security_headers(
     monkeypatch.setattr(app_module, 'render_template', fake_render)
     monkeypatch.setattr(ui_summary, 'load_summary', lambda path: {'summary_path': path})
 
-    response = flask_app.test_client().get('/room')
+    response = flask_app.test_client().get('/evidence')
 
     assert response.status_code == 200
     assert response.get_data(as_text=True) == 'index'
     assert captured == {
-        'template_name': 'index.html',
+        'template_name': 'evidence.html',
         'context': {
             'accuracy_pct': None,
             'accuracy_label': None,
             'dataset_version': 'MIMIC-IV-Note v2.2',
-            'retrieval_top_k': app_module.config.DEFAULT_TOP_K,
             'generator_model': app_module.config.LOCAL_GENERATOR_MODEL,
             'public_demo': False,
             'gemini_enabled': bool(app_module.config.GEMINI_API_KEY),
@@ -125,6 +124,9 @@ def test_ask_preserves_success_contract_across_branches(
         'note_id': None,
         'degraded': False,
         'evidence': app_module.trace(result['final_answer'], result['citations']) if result['citations'] else [],
+        'kind': 'which' if result['needs_clarification'] else 'label' if result['fda_result'] else 'answer',
+        'quoted': [],
+        'choices': [],
     }
 
 
@@ -367,13 +369,13 @@ def test_public_runtime_never_reads_the_real_summary(monkeypatch):
     captured = {}
     monkeypatch.setattr(app_module, 'render_template', lambda name, **ctx: captured.update(ctx) or 'index')
 
-    assert app_module.app.test_client().get('/room').status_code == 200
+    assert app_module.app.test_client().get('/evidence').status_code == 200
     assert requested == [ui_summary.DEMO_SUMMARY]
     assert captured['eval_real'] is None
 
 
 def test_rendered_page_contains_no_golden_question_text():
-    page = app_module.app.test_client().get('/room').get_data(as_text=True)
+    page = app_module.app.test_client().get('/evidence').get_data(as_text=True)
     assert 'Golden question set' in page
     for question in load_questions(GOLDEN_FILES['demo']):
         assert question['question'] not in page
@@ -415,7 +417,9 @@ def test_folders_and_notes_of_the_public_demo():
 
 def test_evidence_positions_fit_the_note_that_is_shown(monkeypatch):
     import demo.runtime
-    monkeypatch.setattr(demo.runtime, 'get_client', lambda: None)
+    monkeypatch.setattr(demo.runtime, 'get_client', lambda: object())
+    monkeypatch.setattr(demo.runtime, '_semantic_scores', lambda _c, questions, _d: [demo.runtime._keyword_scores(q) for q in questions])
+    monkeypatch.setattr(demo.runtime, '_generate_with_gemini', lambda *_a, **_k: 'Furosemide 60 mg PO daily was prescribed.')
     client = app_module.app.test_client()
     answer = client.post('/ask', json={'question': 'What dose of furosemide was prescribed?', 'note_id': 29000002}).get_json()
     sections = {s['chunk_idx']: s for s in client.get('/notes/29000002').get_json()['sections']}
@@ -433,3 +437,53 @@ def test_real_notes_are_not_listed_and_open_on_this_machine_only(flask_app, monk
     assert real.folders() == [] and client.get('/notes').get_json() == {'folders': [], 'by_id_only': True}
     assert client.get('/notes/20000001').get_json()['sections'][0]['text'] == 'NKDA'
     assert client.get('/notes/20000001', environ_base={'REMOTE_ADDR': '192.168.1.9'}).status_code == 404
+
+
+def _ask(question, **body):
+    return app_module.app.test_client().post('/ask', json={'question': question, **body}).get_json()
+
+
+def test_kinds_of_reply_and_folders_to_choose_from(monkeypatch):
+    import demo.runtime
+    monkeypatch.setattr(demo.runtime, 'get_client', lambda: None)
+    vague = _ask('What medications did the patient go home on?')
+    assert (vague['kind'], vague['choices']) == ('which', [])
+    two = _ask('Do the 81 year old and the 84 year old have allergies?')
+    assert (two['kind'], two['choices']) == ('which', ['29000003', '29000004'])
+    quote = _ask('What is the discharge diagnosis?', note_id=29000003)
+    assert quote['kind'] == 'quote' and quote['degraded'] and quote['evidence'] == []
+    sections = app_module.app.test_client().get('/notes/29000003').get_json()['sections']
+    assert [s['section'] for s in sections if s['chunk_idx'] in quote['quoted']] == ['Discharge Diagnosis']
+    assert _ask('What was the troponin?', note_id=29000003)['kind'] == 'missing'
+
+
+def test_an_open_folder_never_answers_about_someone_else(monkeypatch):
+    import demo.runtime
+    monkeypatch.setattr(demo.runtime, 'get_client', lambda: None)
+    question = 'What allergies does the 81 year old with the hip fracture have?'
+    other = _ask(question, note_id=29000002)
+    assert (other['kind'], other['choices']) == ('which', ['29000003'])
+    assert _ask(question, note_id=29000003)['note_id'] == '29000003'
+    assert _ask(question, note_id=29000002, confirmed=True)['note_id'] == '29000002'
+    assert _ask('What allergies does the patient have?', note_id=29000002)['note_id'] == '29000002'
+    assert _ask('What allergies does the heart failure patient have?', note_id=29000002)['note_id'] == '29000002'
+
+
+def test_suggested_questions_are_answered_by_their_own_note(monkeypatch):
+    import demo.runtime
+    from demo.notes import DEMO_NOTES, SUGGESTED
+    monkeypatch.setattr(demo.runtime, 'get_client', lambda: None)
+    text = {n['hadm_id']: ' '.join(n['text'].split()) for n in DEMO_NOTES}
+    assert set(SUGGESTED) == set(text)
+    for note_id, questions in SUGGESTED.items():
+        assert len(questions) == 3
+        for question, answer in questions:
+            assert answer in text[note_id], question
+            reply = demo.runtime.run_turn(question, note_id=str(note_id))
+            assert app_module.answer_kind(reply) == 'quote', question   # no Gemini here, but the note was searched
+
+
+def test_real_admissions_are_never_offered_as_choices(flask_app, monkeypatch):
+    monkeypatch.setattr(app_module, 'run_turn', lambda *_a, **_k: _result(
+        needs_clarification=True, route='clarify', choices=['20000001']))
+    assert flask_app.test_client().post('/ask', json={'question': 'Who?'}).get_json()['choices'] == []

@@ -114,6 +114,24 @@ def _initialize_runtime(runtime):
     }
 
 
+def answer_kind(result):
+    """'which' (asks who the patient is), 'label' (a drug label), 'notice' (a
+    fixed reply that isn't about a note), 'quote' (a passage in place of a
+    written answer), 'missing' (not in the note), 'unsure' (a draft that failed
+    the check and is not shown) or 'answer'."""
+    if result.get('needs_clarification'):
+        return 'which'
+    if result.get('fda_result'):
+        return 'label'
+    if result.get('route') != 'retrieve':
+        return 'notice'
+    if result.get('quoted'):
+        return 'quote'
+    if (result.get('reflection') or {}).get('supported') is False:
+        return 'unsure'
+    return 'missing' if (result.get('final_answer') or '').startswith('I cannot find this information') else 'answer'
+
+
 def load_showcase():
     """What the landing page shows: recorded by demo/build_showcase.py."""
     with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'static', 'data', 'showcase.json'),
@@ -177,6 +195,10 @@ def create_app(runtime=LOCAL_RUNTIME):
 
     @app.route('/room')
     def room():
+        return render_template('room.html', public_demo=runtime_state['public_demo'])
+
+    @app.route('/evidence')
+    def evidence_page():
         accuracy_pct = runtime_state['accuracy_pct']
         output_dir = runtime_state['output_dir']
         if accuracy_pct is None and output_dir:
@@ -193,11 +215,10 @@ def create_app(runtime=LOCAL_RUNTIME):
         eval_demo = load_summary(DEMO_SUMMARY)
         eval_real = None if runtime_state['public_demo'] else load_summary(REAL_SUMMARY)
         return render_template(
-            'index.html',
+            'evidence.html',
             accuracy_pct=accuracy_pct,
             accuracy_label=runtime_state['accuracy_label'],
             dataset_version=runtime_state['dataset_label'],
-            retrieval_top_k=config.DEFAULT_TOP_K,
             generator_model=runtime_state['generator_label'],
             public_demo=runtime_state['public_demo'],
             gemini_enabled=runtime_state['external_ai'](),
@@ -269,6 +290,8 @@ def create_app(runtime=LOCAL_RUNTIME):
         if note_id is not None and not re.fullmatch(r'\d{1,12}', str(note_id)):
             return _error_response('REQUEST_FAILED', 400)
         turn = {} if note_id is None else {'note_id': str(note_id)}
+        if note_id is not None and data.get('confirmed') is True:
+            turn['confirmed'] = True
 
         if runtime_state['public_demo']:
             # Stateless by design: any Vercel function instance can handle the
@@ -283,8 +306,8 @@ def create_app(runtime=LOCAL_RUNTIME):
 
         try:
             result = runtime_state['runner'](question, thread_id=thread_id, **turn)
-            answered = result.get('route') == 'retrieve' and not result.get('needs_clarification')
-            evidence = trace(result.get('final_answer'), result['citations']) if answered and result.get('citations') else []
+            kind = answer_kind(result)
+            evidence = trace(result['final_answer'], result['citations']) if kind == 'answer' and result.get('citations') else []
             return jsonify({
                 'answer': result.get('final_answer'),
                 'route': result.get('route'),
@@ -297,6 +320,11 @@ def create_app(runtime=LOCAL_RUNTIME):
                 'degraded': result.get('degraded', False),
                 # Lines of the note behind each sentence, for highlighting.
                 'evidence': evidence,
+                # What the interface should make of it, see answer_kind().
+                'kind': kind,
+                'quoted': result.get('quoted', []),
+                # Folders to choose from. Real admissions are never listed.
+                'choices': result.get('choices', []) if runtime_state['notes'].fabricated else [],
             })
         except Exception:
             app.logger.exception('Clinical request failed')

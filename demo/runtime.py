@@ -22,6 +22,7 @@ from functools import lru_cache
 import logging
 import pickle
 import re
+import threading
 import time
 
 import numpy as np
@@ -232,6 +233,7 @@ def _closest(question: str, evidence: list[dict]) -> dict:
 
 _client = None
 _client_checked = False
+_client_lock = threading.Lock()
 
 
 def get_client():
@@ -240,9 +242,12 @@ def get_client():
     global _client, _client_checked
     if _client_checked:
         return _client
-    _client_checked = True
-    if config.GEMINI_API_KEY:
-        _client = genai.Client(api_key=config.GEMINI_API_KEY)
+    # Connecting takes about a second. Whoever asks meanwhile waits for it.
+    with _client_lock:
+        if not _client_checked:
+            if config.GEMINI_API_KEY:
+                _client = genai.Client(api_key=config.GEMINI_API_KEY)
+            _client_checked = True
     return _client
 
 
@@ -310,7 +315,8 @@ def _generate_with_gemini(client, question: str, evidence: list[dict], deadline:
         return None
 
 
-def _result(answer, route, tool_used, citations=(), reflection=None, note_id=None, clarify=False, degraded=False):
+def _result(answer, route, tool_used, citations=(), reflection=None, note_id=None, clarify=False, degraded=False,
+            quoted=(), choices=()):
     """The response contract of the local agent graph."""
     return {
         'final_answer': answer,
@@ -322,6 +328,8 @@ def _result(answer, route, tool_used, citations=(), reflection=None, note_id=Non
         'fda_result': None,
         'note_id': note_id,
         'degraded': degraded,
+        'quoted': list(quoted),     # passages shown in place of a written answer
+        'choices': list(choices),   # admissions the question could mean
     }
 
 
@@ -331,7 +339,8 @@ def _quoted(best, not_mentioned, evidence, tool_used, note_id, degraded):
     faithfulness result."""
     why = 'I could not write an answer just now.' if degraded else 'I could not confirm a written answer.'
     return _result(f'{why} This is the closest passage. {_quote(best)} {not_mentioned}'.strip(),
-                   'retrieve', tool_used, evidence, note_id=note_id, degraded=degraded)
+                   'retrieve', tool_used, evidence, note_id=note_id, degraded=degraded,
+                   quoted=[p['chunk_idx'] for p in best])
 
 
 def _written_answer(client, question, evidence, deadline):
@@ -351,13 +360,14 @@ def _written_answer(client, question, evidence, deadline):
     return None, None if checked else 'failed'
 
 
-def run_turn(question: str, thread_id: str | None = None, note_id: str | None = None) -> dict:
+def run_turn(question: str, thread_id: str | None = None, note_id: str | None = None, confirmed: bool = False) -> dict:
     """Return the same response contract as the full agent graph.
 
     ``thread_id`` is accepted for API compatibility, but this public runtime
     is intentionally stateless so it behaves consistently across serverless
     instances. A follow-up therefore has to name the patient again, or pass
-    ``note_id``.
+    ``note_id``. ``confirmed`` means the user has said that note is the right
+    one, even if the question seems to describe someone else.
     """
     del thread_id
     deadline = time.monotonic() + config.PUBLIC_REQUEST_SECONDS
@@ -385,10 +395,14 @@ def run_turn(question: str, thread_id: str | None = None, note_id: str | None = 
     if note_id is None:
         choice = _directory().choose(question, similarity)
         if choice.problem:
-            return _result(_directory().ask(choice), 'clarify', 'Clarification requested', clarify=True)
+            return _result(_directory().ask(choice), 'clarify', 'Clarification requested', clarify=True,
+                           choices=choice.candidates)
         note_id = choice.note_id
     elif note_id not in _directory():
         return _result(_directory().ask(Choice(None, 'unknown')), 'clarify', 'Clarification requested', clarify=True)
+    elif not confirmed and (other := _directory().someone_else(question, note_id)):
+        return _result(_directory().ask(other), 'clarify', 'Clarification requested', clarify=True,
+                       choices=other.candidates)
 
     kept, not_mentioned = without_missing_tests(parts, _directory().text[note_id])
     wanted = [i for i, part in enumerate(parts) if part in kept]

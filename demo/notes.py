@@ -582,3 +582,38 @@ FOLDER_LABELS = {
     29000005: 'COPD flare-up', 29000006: 'Leg infection', 29000007: 'Stomach bleed', 29000008: 'Asthma attack',
     29000009: 'Irregular heartbeat', 29000010: 'New diabetes',
 }
+
+# Questions the workspace suggests for each folder, with the words of the note
+# that answer them (tests/test_core_questions.py checks they are there).
+SUGGESTED = {
+    29000001: [('Which antibiotic did they go home on?', 'Levofloxacin 750 mg PO daily for 3 more days'),
+               ('What happens if they take penicillin?', 'caused a skin rash'),
+               ('When is the repeat chest x-ray?', 'repeat chest x-ray in 6 weeks')],
+    29000002: [('What dose of furosemide did they go home on?', 'Furosemide 60 mg PO daily'),
+               ('Why did they end up in hospital?', 'missing several doses of furosemide'),
+               ('How much weight did they lose?', 'weight decreased by 4 kg')],
+    29000003: [('What operation did they have?', 'right hip hemiarthroplasty'),
+               ('How long do they need enoxaparin?', 'Enoxaparin 40 mg subcutaneous daily for 2 weeks'),
+               ('Where did they go after the hospital?', 'Skilled nursing facility')],
+    29000004: [('What grew in the urine culture?', 'E. coli'),
+               ('Was the confusion gone by discharge?', 'mental status returned fully to baseline'),
+               ('Which antibiotic did they go home on?', 'Cephalexin 500 mg PO four times daily for 4 more days')],
+    29000005: [('What probably set off the flare-up?', 'viral upper respiratory infection'),
+               ('How much do they smoke?', 'one pack per day for 30 years'),
+               ('Why do they avoid codeine?', 'significant nausea and vomiting')],
+    29000006: [('How did the leg infection start?', 'minor scrape while gardening'),
+               ('What was the A1c?', 'hemoglobin A1c 8.2'),
+               ('What do they do for work?', 'Works as a landscaper')],
+    29000007: [('What caused the bleed?', 'NSAID-associated gastric ulcer'),
+               ('Did they need a transfusion?', 'two units of packed red blood cells'),
+               ('Which painkillers were they told to avoid?', 'avoid all NSAIDs including ibuprofen and naproxen')],
+    29000008: [('What set off the attack?', 'exposure to a cat'),
+               ('How low was the peak flow on admission?', 'Peak flow 45% of personal best on admission'),
+               ('How many days of prednisone do they take?', 'Prednisone 40 mg PO daily for 5 days')],
+    29000009: [('How fast was the heart rate on admission?', 'HR 138 irregularly irregular on admission'),
+               ('Why were they started on apixaban?', 'elevated stroke risk score'),
+               ('What did the echocardiogram show?', 'normal ejection fraction of 60%')],
+    29000010: [('How high was the glucose on admission?', 'Glucose 412 on admission'),
+               ('What insulin did they go home on?', 'Insulin glargine 20 units subcutaneous nightly'),
+               ('Does diabetes run in the family?', 'Both parents with type 2 diabetes')],
+}

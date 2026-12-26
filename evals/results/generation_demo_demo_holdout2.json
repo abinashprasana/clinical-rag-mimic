@@ -3,8 +3,8 @@
     "corpus": "demo",
     "reviewed_only": true,
     "n_questions": 40,
-    "run_at": "2026-09-27T22:09:50+00:00",
-    "git_commit": "c7140fa"
+    "run_at": "2026-12-26T01:54:23+00:00",
+    "git_commit": "ce1981e"
   },
   "generator": "google/flan-t5-base",
   "answer_mode": "hybrid",
@@ -13,11 +13,11 @@
   "scores": {
     "headline": {
       "answer_correctness": {
-        "k": 16,
+        "k": 17,
         "n": 29,
-        "rate": 0.5517241379310345,
-        "low": 0.37547963210970914,
-        "high": 0.7158683197696281
+        "rate": 0.5862068965517241,
+        "low": 0.4073783598787858,
+        "high": 0.744868226586776
       },
       "refusal_accuracy": {
         "k": 6,
@@ -85,11 +85,11 @@
         "high": 0.769275718723987
       },
       "negation": {
-        "k": 0,
+        "k": 1,
         "n": 5,
-        "rate": 0.0,
-        "low": 0.0,
-        "high": 0.43448246478317476
+        "rate": 0.2,
+        "low": 0.03622410863243014,
+        "high": 0.6244653702374747
       },
       "single_fact": {
         "k": 7,
@@ -119,6 +119,6 @@
       },
       "answerable_refused_by_gate": 0
     },
-    "mean_latency_s": 8.770045512513025
+    "mean_latency_s": 12.324031007502345
   }
 }

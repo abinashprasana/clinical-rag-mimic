@@ -1,22 +1,22 @@
 import matplotlib.pyplot as plt
 import seaborn as sns
 
-BG = '#071119'
-SURFACE = '#0B1B26'
-SURFACE_ALT = '#102733'
-BORDER = '#24404D'
-GRID = '#1B3542'
-TEXT = '#F3F7F8'
-MUTED = '#A8BBC1'
-ACCENT = '#62C7D0'
-ACCENT_LIGHT = '#8ADBE1'
-ACCENT_DARK = '#3E8D9B'
-SUCCESS = '#65C891'
-WARNING = '#E8BD68'
-DANGER = '#EF8D8D'
+BG = '#FBFBF6'
+SURFACE = '#FBFBF6'
+SURFACE_ALT = '#E8EEEF'
+BORDER = '#A7C0CA'
+GRID = '#D3E0E4'
+TEXT = '#17212B'
+MUTED = '#465761'
+ACCENT = '#1E4A5C'
+ACCENT_LIGHT = '#C99A45'
+ACCENT_DARK = '#112C38'
+SUCCESS = '#1E4A5C'
+WARNING = '#C99A45'
+DANGER = '#B3261E'
 
-# Deliberately cool-neutral. Green, amber, and red are reserved for status.
-PALETTE = [ACCENT, '#50AEB9', '#7CCDD3', '#467986', '#325D6A']
+# The colours of the site (static/css/base.css).
+PALETTE = [ACCENT, '#5F8696', '#A7C0CA', '#8A5A17', '#465761']
 
 def apply_style():
     sns.set_theme(style='darkgrid', palette=PALETTE, font='DejaVu Sans')

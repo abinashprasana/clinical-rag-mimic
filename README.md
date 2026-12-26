@@ -24,11 +24,11 @@
 
 [![Open Live App](https://img.shields.io/badge/Open%20Live%20App%20%F0%9F%9A%80-000000?style=for-the-badge&logo=vercel&logoColor=white)](https://clinical-rag-mimic-ecvl.vercel.app/)
 
-Deployed on Vercel, no setup needed. Ask a clinical question, see the passages the answer was built from, and read the pipeline breakdown, EDA, and evaluation results in the System Overview tab.
+Deployed on Vercel, no setup needed. Pick a folder, ask it something, and see the line of the note behind the answer. The test results are one click away.
 
 > **What the live demo runs on.** The hosted app answers from **ten fabricated discharge notes**, never from MIMIC-IV-Note. The PhysioNet Data Use Agreement forbids sharing access to the restricted data, and a public site returning real note excerpts to anonymous visitors would do exactly that. It performs genuine retrieval-augmented generation over those fabricated notes through the Gemini API, with the same faithfulness check the local pipeline uses. See [Demo Mode](#-demo-mode-no-credentialed-access-required) for why, and [Public deployment](#public-deployment-vercel) for how.
 >
-> The **local** pipeline is the one that runs on real data, and it runs entirely on CPU with no data leaving the machine. Keep `GEMINI_API_KEY` blank for MIMIC-IV-Note runs: routing and clarification are the only steps that would call out, and they fall back to local keyword rules without a key.
+> The **local** pipeline is the one that runs on real data, and it runs entirely on CPU with no data leaving the machine. Gemini is refused in code for any index that is not the ten fabricated notes, even with a key set (`agent/llm.py`). The one outside call left is a drug label lookup, which sends openFDA the drug's name and nothing else.
 
 ---
 
@@ -40,7 +40,7 @@ Deployed on Vercel, no setup needed. Ask a clinical question, see the passages t
 
 **What people use today.** Keyword search in the record finds the word but leaves you to read around it. Pasting notes into a hosted chatbot gives you an answer with no trail back to the source, and with MIMIC-IV the data use agreement rules that out anyway. A basic RAG pipeline shows the passages it used, but it still displays whatever the model wrote, supported or not.
 
-**What this does differently.** The answer has to pass a check before you see it. Every draft is compared against the retrieved passages on content words and numbers, gets one retry, and turns into a refusal if it still doesn't hold up. Dosage questions skip the patient note entirely and go to the FDA label. The data agreement shaped the deployment too: real notes never leave the local machine, and the public demo runs on ten notes I wrote myself.
+**What this does differently.** The answer has to pass a check before you see it. Every draft is compared against the retrieved passages, and one that does not hold up is replaced by a quote from the note or a refusal. Each answer comes from one patient's note: if the question does not say which patient, the assistant asks. General dosing questions go to the FDA label, while a dose recorded in a note is answered from that note. The data agreement shaped the deployment too: real notes never leave the local machine, and the public demo runs on ten notes I wrote myself.
 
 ## 🔎 System Scope
 
@@ -48,7 +48,7 @@ Clinical Evidence Assistant answers questions over real de-identified discharge 
 
 The default restricted-data mode works entirely on CPU with no paid APIs and no data leaving the local machine.
 
-The interface opens on a case-study page covering what the system is, the two datasets behind it, the measured results for each, and what it deliberately does not decide. From there it hands over to a two-tab workspace where one tab is for asking questions and the other shows the full pipeline, EDA and evaluation results.
+The site opens on a landing page set in a 1920s clinic records room. It shows how a question is answered, with answers, checker verdicts and test results recorded from the system itself. `/room` is the workspace: ten folders, the whole note, and answers whose sentences lead to their exact lines in it. If a question describes a different patient from the open folder, it asks which one you mean. `/evidence` has the test results and the known limits. With real notes, folders open by admission number, on the same computer only, and are never listed.
 
 ## 🧪 Evaluation
 
@@ -164,14 +164,14 @@ Comparing the check with a person's judgement is a separate measurement. `python
 
 ### Regression gate
 
-`python -m evals.check_regression` runs the default retriever on the 70 reviewed retrieval questions and fails when recall@5 drops by more than 0.02 or MRR by more than 0.03 against `evals/baseline_demo.json` (currently recall@5 0.9155 and MRR 0.8643). One lost question moves recall@5 by about 0.014, so the gate tolerates one borderline question and fails at two. `.github/workflows/eval.yml` runs it on every pull request with CPU torch, no secrets and no call to Gemini. `python -m evals.check_regression --update-baseline` prints the old and new values and refuses to run in CI.
+`python -m evals.check_regression` runs the default retriever on the 70 reviewed retrieval questions and fails when recall@5 drops by more than 0.02 or MRR by more than 0.03 against `evals/baseline_demo.json` (currently recall@5 0.9155 and MRR 0.8643). One lost question moves recall@5 by about 0.014, so the gate tolerates one borderline question and fails at two. `.github/workflows/eval.yml` runs it on every pull request with CPU torch, no secrets and no call to Gemini, next to all Python tests, the public runtime's tests with only its own packages, and the browser tests without screenshot comparison. `python -m evals.check_regression --update-baseline` prints the old and new values and refuses to run in CI.
 
 To record the gate failing on a throwaway pull request:
 
 1. `git checkout -b throwaway/weaker-retrieval`
 2. In `config.py`, change the default of `CONTEXTUAL_INDEX` to `False`, which rebuilds the demo index without the note context in CI.
 3. Commit, push the branch and open a pull request against `main`.
-4. Wait for the **Retrieval regression gate** job, then copy the FAIL lines from its log.
+4. Wait for the **Python tests and retrieval regression gate** job, then copy the FAIL lines from its log.
 5. Close the pull request without merging and delete the branch.
 
 ### Poisoned note test
@@ -255,11 +255,14 @@ Live at **[clinical-rag-mimic-ecvl.vercel.app](https://clinical-rag-mimic-ecvl.v
 The live public demo deployed on Vercel doesn't load SentenceTransformers/FAISS/FLAN-T5 in-process the way the local pipeline does. `requirements.txt` (the public runtime's dependency list) is small deliberately, since those packages together pull in several hundred megabytes of model weights that exceed Vercel's serverless function size limit. But it still runs real retrieval-augmented generation, not a stand-in: `demo/runtime.py` gets the same two model calls (embed the question, generate the answer) from Google's Gemini API instead of loading the models locally, so the deployed function stays small while doing genuine RAG.
 
 Concretely, `demo/runtime.py`:
-- Embeds the incoming question via Gemini's `gemini-embedding-001` and matches it against `outputs_demo/gemini_chunk_embeddings.pkl`, precomputed embeddings for the exact same 101 chunks (`outputs_demo/chunks_data.pkl`) the local pipeline retrieves against, re-ranked with the same header-relevance boost `core/retrieval.py` uses for the real dataset.
-- Generates the answer with Gemini (`gemini-flash-lite-latest`, a separate model from `GEMINI_MODEL`) from the retrieved passages, using the same system prompt as the local FLAN-T5 pipeline. This is deliberately not the same model the local app uses for routing/reflection: that model's free tier caps `generateContent` at only 20 requests/day, discovered by hitting that exact limit during development, which is nowhere near enough for a public demo answering anonymous visitors. `gemini-flash-lite-latest`'s free tier (roughly 1,000-1,500 requests/day) is sized for that instead, on a completely separate quota.
-- Runs that generated answer through the same local faithfulness check the local pipeline uses (`agent/reflection.py`: word overlap, each value tied to its subject in the passages, and no finding the note records as absent), with one retry if it fails, before ever showing it. An answer that still fails is replaced by a direct quote of the passages.
-- Has no router of its own. A question containing words such as "dose" or "dosage" gets a fixed notice that the demo gives no dosing advice; everything else goes to retrieval. There is no FDA label lookup and no clarify step, which is why the public app scores 2 of 5 on routing in the Evaluation table.
-- Falls back to a fully offline, deterministic keyword-matching method if `GEMINI_API_KEY` isn't configured or any Gemini call fails for any reason (quota, network, timeout). The app stays functional either way, just cruder without a key, the same pattern `agent/llm.py` already uses for local routing.
+- Embeds the incoming question via Gemini's `gemini-embedding-001` and matches it against `outputs_demo/gemini_chunk_embeddings.pkl`, precomputed embeddings for the exact same 101 chunks (`outputs_demo/chunks_data.pkl`) and 59 short sections the local pipeline retrieves against, re-ranked with the same header-relevance boost `core/retrieval.py` uses for the real dataset.
+- Generates the answer with Gemini (`gemini-3.5-flash-lite`, a separate model from `GEMINI_MODEL`) from the retrieved passages, using a similar system prompt to the local FLAN-T5 pipeline. This is deliberately not the same model the local app uses for routing/reflection: that model's free tier caps `generateContent` at only 20 requests/day, discovered by hitting that exact limit during development, which is nowhere near enough for a public demo answering anonymous visitors. This model's free tier allows 500 requests a day on a separate quota. The version is pinned, because Google moves the `-latest` alias to new models.
+- Runs that generated answer through the same rules the local pipeline uses (`agent/reflection.py`), with one stricter attempt if it fails. An answer that still fails is replaced by the closest passage, labelled as such and with no check result.
+- Shares the local agent's choice of patient (`core/notes.py`) and its split between recorded doses and general dosing questions (`core/questions.py`). A general dosing question gets a fixed notice, because there is no FDA lookup here. It keeps no conversation, so a follow-up has to name the patient again.
+- Falls back to keyword matching inside the same patient's note if `GEMINI_API_KEY` isn't configured or a Gemini call fails. The response then carries `degraded: true`, and the log records the type of failure without the question.
+- Gives each answer 25 seconds in total, under Vercel's 30 second limit, accepts at most 64 KB per request, and allows one address 20 questions in 10 minutes per running instance.
+
+**Set the real rate limit in Vercel.** Vercel can run several instances, so the limit in the code is only a backstop. The Gemini model's free tier allows 500 answers a day, which one script could use up. In the project's dashboard open **Firewall → Configure → New Rule**: if *Request Path* equals `/ask`, then *Rate Limit*, fixed window, 600 seconds, 20 requests, keyed by IP, action 429. The Hobby plan includes one such rule ([Vercel documentation](https://vercel.com/docs/vercel-firewall/vercel-waf/rate-limiting)).
 
 `python -m demo.evaluate_public` runs the same 10-question keyword-hit check against this pipeline. Its result is reported as a raw count, not a percentage, and deliberately not placed in the accuracy table above: a bare "100%" sitting next to the real dataset's 70% and the local synthetic demo's 80% would misleadingly read as "the deployed demo beats the real research pipeline," when all three numbers are actually the same small 10-question smoke test, not a benchmark that scales to general reliability.
 
@@ -278,25 +281,29 @@ Concretely, `demo/runtime.py`:
 flowchart TD
     Q["User question"] --> Route
 
-    Route{"Route\n(Gemini if configured,\notherwise local keyword rules)"}
-    Route -->|record question| Retrieve["Retrieve top-5 chunks\n(FAISS, contextual index)"]
-    Route -->|drug dosage question| Dosage["openFDA label lookup"]
-    Route -->|too ambiguous| Clarify["Ask a clarifying question"]
+    Route{"Route\n(local rules, or Gemini when the\nnotes are fabricated and a key is set)"}
+    Route -->|about a patient| Note{"Which patient?"}
+    Route -->|drug label question| Dosage["openFDA label lookup"]
+    Route -->|too short to tell| Clarify["Ask a clarifying question"]
+    Route -->|about the assistant| About["Fixed description"]
 
-    Retrieve --> Generate["Hybrid answering\n(list sections quoted,\nthe rest by FLAN-T5)"]
-    Dosage -->|drug found| Card["Render FDA label card directly\n(no paraphrase of dosage text)"]
-    Dosage -->|drug not found| Generate
+    Note -->|one fits| Retrieve["Top 5 passages of that note,\nplus up to 2 short sections"]
+    Note -->|none named, none fits,\nor several fit| Clarify
 
-    Generate --> Reflect["Local faithfulness check\n(word overlap, values tied to\ntheir subject, negations kept)"]
-    Reflect -->|unsupported, first try| Generate
+    Retrieve --> Generate["Hybrid answering\n(lists and short sections quoted,\nthe rest by FLAN-T5)"]
+    Dosage -->|label found| Card["FDA label card, word for word"]
+    Dosage -->|no label| NoLabel["Says so; gives no dose"]
+
+    Generate --> Reflect["Faithfulness check\n(rules, then a local verifier model)"]
     Reflect -->|supported| Respond["Response + cited passages"]
-    Reflect -->|still unsupported| Refuse["Refusal, cites passages for review"]
-
-    Clarify --> Respond
-    Card --> Respond
+    Reflect -->|not supported| Quote{"A passage sentence\nanswers it?"}
+    Quote -->|yes| Respond
+    Quote -->|no| Refuse["Refusal, cites passages for review"]
 ```
 
-The local faithfulness check is what actually gates a refusal. It runs on every turn, entirely on-device, and gets one retry if the first draft doesn't hold up. An optional external Gemini call can additionally annotate structural quality (coherence, hedging) if `GEMINI_API_KEY` is set, but it's advisory only and off by default, so it never overrides the local check. Because routing context and generated drafts can contain clinical facts, external Gemini features are for fabricated or otherwise unrestricted data only; leave `GEMINI_API_KEY` blank for MIMIC-IV-Note runs.
+The local faithfulness check decides whether an answer is shown. It runs on this machine for every answer about a patient. A rejected draft is not regenerated: greedy decoding on the same prompt returns the same draft. An optional Gemini call can add a note on structure, but it never changes the answer, it is off by default, and like all Gemini calls it only runs on the fabricated notes.
+
+**Choosing the patient.** A question has to name a patient by age, condition or ID, and the description has to fit the note. Similarity settles a tie between at most three notes; beyond that the assistant asks. MIMIC-IV-Note blanks out ages and most identifying text, and a condition fits hundreds of its patients, so on the real notes you will usually need an admission ID. `/ask` also accepts a `note_id`.
 
 ## ⚙️ Pipeline Configuration
 
@@ -306,10 +313,12 @@ The local faithfulness check is what actually gates a refusal. It runs on every 
 | FAISS Index Type | `IndexFlatIP` (cosine similarity via L2 normalisation) |
 | Chunking Strategy | Section-aware (16 MIMIC headers), hierarchically sub-chunked at 180 words so long sections don't exceed the embedding model's 256-token limit |
 | Chunk Overlap | 40 words |
-| Top-K Retrieval | 5 chunks per query, de-duplicated against near-identical overlapping passages, re-ranked by a header-relevance boost (a chunk whose own section header lexically matches the question's words is favored, see `core/retrieval.py`'s `_header_boost`) |
+| Top-K Retrieval | 5 passages from the chosen note, de-duplicated and re-ranked by a header-relevance boost (`core/retrieval.py`), plus up to 2 short sections |
+| Short Sections | Sections under 20 words, such as most allergy and discharge diagnosis sections, have their own small index (`core/short_sections.py`). The main index leaves them out |
 | Index Text | Contextual: each chunk is embedded with a line of context from its note (`CONTEXTUAL_INDEX`); the stored chunk text is unchanged |
 | Generation Model | `google/flan-t5-base` |
-| Answer Mode | `hybrid`: list sections quoted word for word, other parts written by FLAN-T5 (`ANSWER_MODE`) |
+| Answer Mode | `hybrid`: list sections and strong short sections quoted word for word, other parts written by FLAN-T5 (`ANSWER_MODE`) |
+| Verifier | `vectara/hallucination_evaluation_model` (HHEM-2.1-Open), local, threshold 0.5 (`VERIFIER_THRESHOLD`, 0 switches it off) |
 | Repetition Controls | `repetition_penalty=1.15`, `no_repeat_ngram_size=4`, which suppresses the model re-emitting the same line multiple times, tuned down from an initial 1.3/3 after that stronger setting was found to also strip dose details (e.g. "60 mg PO daily") from medication lists |
 | Embedding Batch Size | 64 |
 
@@ -356,6 +365,13 @@ clinical-rag-mimic/
 │   ├── embeddings.py       # Embedding generation and FAISS index
 │   ├── retrieval.py        # Chunk retrieval functions
 │   ├── generation.py       # Flan-T5 loader, prompt builder, answer generation
+│   ├── extractive.py       # Splits questions, quotes lists and sections
+│   ├── notes.py            # Works out which patient a question is about
+│   ├── questions.py        # Recorded dose or drug label? Is the test in the note?
+│   ├── drugs.py            # Drug names (drug_names.tsv, from RxTerms)
+│   ├── short_sections.py   # The small index of very short sections
+│   ├── build_short_sections.py # Builds it for the real notes
+│   ├── rate_limit.py       # Per-address limit for the public app
 │   ├── data.py             # Data loading, EDA, condition subsets
 │   ├── evaluation.py       # 10-question evaluation, saves results and plots
 │   └── viz_style.py        # Shared matplotlib/seaborn styling for all plots
@@ -370,13 +386,15 @@ clinical-rag-mimic/
 │   ├── evaluate.py         # Same keyword-hit evaluation as core/evaluation.py, on the demo index
 │   └── evaluate_public.py  # Same evaluation, run against demo/runtime.py directly
 │
-├── agent/                  # LangGraph agent: routing, tools, reflection, Gemini calls
+├── agent/                  # LangGraph agent: routing, tools, faithfulness check, verifier, Gemini calls
 ├── scripts/
+│   ├── build_drug_names.py     # Rebuilds core/drug_names.tsv from an RxTerms release
+│   ├── build_logo.py           # Writes the logo files in static/brand and the tab icon
 │   └── regenerate_ui_charts.py # Regenerates ignored OUTPUT_DIR/ui_charts from local caches
 │
 ├── outputs_demo/           # Demo FAISS index, chunk store, Gemini embeddings. Synthetic, safe to commit
 ├── static/                 # CSS, JS, fonts, images, and project-created brand assets
-├── templates/              # Flask HTML templates (index.html holds the case study and the workspace)
+├── templates/              # Flask HTML templates (landing, workspace and test results)
 ├── tests/                  # pytest unit tests + Playwright browser tests
 ├── requirements.txt        # Lightweight public deployment dependencies (Flask, google-genai, numpy)
 ├── requirements-local.txt  # Full local RAG and research dependencies
@@ -384,7 +402,7 @@ clinical-rag-mimic/
 └── .env.local.example      # Copy to .env for the full local pipeline (.env is gitignored)
 ```
 
-The split is deliberate: `core/` is the only package that touches restricted data, and `demo/` is the only one the public deployment imports. `app.py` and `train.py` stay at the repository root because they are entrypoints, and Vercel resolves the serverless function from `app.py` there.
+The split is deliberate: `demo/` holds the public runtime and only fabricated text. It shares the modules of `core/` and `agent/` that need neither models nor data files, and CI runs its tests with `requirements.txt` alone. `app.py` and `train.py` stay at the repository root because they are entrypoints, and Vercel resolves the serverless function from `app.py` there.
 
 > **Note:** the `mimic-iv-note-deidentified-free-text-clinical-notes-2.2/` dataset folder and the `outputs/` folder are not included in this repository. The dataset requires credentialed PhysioNet access. The `outputs/` folder containing the preprocessed sample, FAISS index and chunk data is generated locally when you run `python train.py`.
 
@@ -412,8 +430,7 @@ python train.py
 cp .env.local.example .env
 # Get a free key at https://aistudio.google.com/apikey, then set it in .env:
 # GEMINI_API_KEY=your-key-here
-# Leave GEMINI_API_KEY blank for MIMIC-IV-Note or any other restricted data.
-# Routing context and optional structural reflection can contain derived facts.
+# With any index other than the fabricated demo notes the key is ignored.
 # .env is gitignored, so never commit it, and never paste a real key into a
 # commit, issue, or chat. The app runs fine with no key at all (it falls
 # back to local keyword-based routing); a key only upgrades that path.
@@ -428,13 +445,13 @@ Then open `http://localhost:5000` in your browser.
 
 ## 🧪 Limitations of the approach
 
-The embedding model and generative model are both general-purpose and were not trained on clinical or biomedical text. It's tempting to assume a domain-specific model like Bio_ClinicalBERT would improve retrieval, but a 2024 benchmark of clinical semantic search ([Kanithi et al., arXiv:2401.01943](https://arxiv.org/html/2401.01943v2)) found the opposite for short-context retrieval: generalist sentence-transformer models beat clinical-specific ones (their top generalist model hit 84.0% exact-match vs. 64.4% for the best clinical model, ClinicalBERT), so `all-MiniLM-L6-v2` is a reasonable choice here, not a placeholder to be swapped out. A domain-specific generation model (e.g. BioGPT) is more likely to help than a domain-specific embedding model would. The local corpus size is configurable, but restricted-data-derived corpus measurements and artifacts are deliberately kept out of the public repository. Because retrieval returns the single most relevant note, definitional questions ("What is hypertension?") tend to surface that patient's specific diagnosis rather than a general definition. That's correct grounded behaviour for this design, but worth knowing if you extend the evaluation set. The keyword-based evaluation is rigid and may penalise correct answers that use different but valid medical vocabulary. The pipeline is built on a single institution dataset from MIMIC-IV and may not generalise well to discharge notes from other hospitals or healthcare systems.
+The embedding model and generative model are both general-purpose and were not trained on clinical or biomedical text. It's tempting to assume a domain-specific model like Bio_ClinicalBERT would improve retrieval, but a 2024 benchmark of clinical semantic search ([Kanithi et al., arXiv:2401.01943](https://arxiv.org/html/2401.01943v2)) found the opposite for short-context retrieval: generalist sentence-transformer models beat clinical-specific ones (their top generalist model hit 84.0% exact-match vs. 64.4% for the best clinical model, ClinicalBERT), so `all-MiniLM-L6-v2` is a reasonable choice here, not a placeholder to be swapped out. A domain-specific generation model (e.g. BioGPT) is more likely to help than a domain-specific embedding model would. The local corpus size is configurable, but restricted-data-derived corpus measurements and artifacts are deliberately kept out of the public repository. Answers come from one patient's note, so a definitional question ("What is hypertension?") gets a request to name a patient, not a definition. The keyword-based evaluation is rigid and may penalise correct answers that use different but valid medical vocabulary. The pipeline is built on a single institution dataset from MIMIC-IV and may not generalise well to discharge notes from other hospitals or healthcare systems.
 
 ## 📌 Dataset Source
 
 **MIMIC-IV-Note v2.2 (PhysioNet)**
 Johnson et al. (2023). Available at: https://physionet.org/content/mimic-iv-note/
-Credentialed access required. Open Government Licence.
+Credentialed access required, under the PhysioNet Credentialed Health Data License 1.5.0 and its data use agreement.
 
 ## 🙋 Author
 

@@ -1,0 +1,103 @@
+{%- macro asset(name) %}{{ url_for('static', filename=name) }}{% endmacro -%}
+{%- macro chart(name, width, height, title, text) %}<figure class="chart"><img src="{{ asset(('demo_' if public_demo else '') ~ name) }}" width="{{ width }}" height="{{ height }}" alt="{{ title }}: {{ text }}" loading="lazy" decoding="async"><figcaption><b>{{ title }}.</b> {{ text }}</figcaption></figure>{% endmacro -%}
+{%- from '_brand.html' import mark_logo -%}
+{%- import '_eval_results.html' as ev -%}
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="color-scheme" content="light">
+    <meta name="theme-color" content="#FBFBF6">
+    <title>Test results | Clinical Evidence Assistant</title>
+    <link rel="icon" href="{{ asset('favicon.svg') }}" type="image/svg+xml">
+    <link rel="stylesheet" href="{{ asset('css/base.css') }}">
+    <link rel="stylesheet" href="{{ asset('css/evidence.css') }}">
+</head>
+<body>
+<a class="skip" href="#main">Skip to main content</a>
+<header class="bar">
+    <a class="bar__name" href="/">{{ mark_logo() }}<span>Clinical Evidence Assistant</span></a>
+    <nav aria-label="Main">
+        <a href="/#follow">How it works</a>
+        <a class="button button--small" href="/room">Open the records room</a>
+    </nav>
+</header>
+
+<main id="main" tabindex="-1" class="wrap page">
+    <header class="page__head">
+        <h1>How it was tested</h1>
+        <p>Every number here comes from a test run saved in the project. The notes are ten made-up patients{% if eval_real %}, and real notes where the table says so{% endif %}. Good results on them don't show that this would be safe in a hospital.</p>
+    </header>
+
+    <dl class="facts">
+        {% call(label, value, detail) ev.headline(eval_demo, eval_real, public_demo, accuracy_label, accuracy_pct) %}
+        <div><dt>{{ label }}</dt><dd><b>{{ value }}</b>{{ detail }}</dd></div>
+        {% endcall %}
+        <div><dt>Notes</dt><dd>{% if public_demo %}<b>Ten</b>All made up{% else %}<b>{{ dataset_version }}</b>Never leave this computer{% endif %}</dd></div>
+        <div><dt>Answers written by</dt><dd><b>{{ 'Gemini' if public_demo else 'Local model' }}</b>{{ generator_model | replace('google/', '') }}</dd></div>
+    </dl>
+
+    <section aria-labelledby="results-title">
+        <h2 id="results-title">Results</h2>
+        <p>The questions in these tables were kept out of tuning, but they were read while fixing bugs, so the scores lean hopeful. Tables measured before December 2026 describe the version before the rebuild. A later set of forty questions is <a href="/#results">on the front page</a>. Each range shows where the true score probably lies, with 95% confidence.</p>
+        <h3>Golden question set</h3>
+        {{ ev.golden_tables(eval_demo, 'made-up notes') }}
+        {% if eval_real %}{{ ev.golden_tables(eval_real, 'real notes') }}{% endif %}
+        {{ ev.injection_table(eval_demo) }}
+        {% if public_demo %}<p class="eval-note">These tables measure the version that runs on one computer with small local models. The score at the top of the page is this website, which uses Gemini.</p>{% endif %}
+    </section>
+
+    <section aria-labelledby="changes-title">
+        <h2 id="changes-title">What changed in the rebuild</h2>
+        <dl class="changes">
+            <div><dt>One patient per answer</dt><dd>Before, a question that named nobody got an answer mixed from several patients. Now it asks who you mean. It also asks if a folder is open and the question describes somebody else.</dd></div>
+            <div><dt>Short sections count</dt><dd>Allergies, diagnoses and other short sections used to be dropped before the search ever saw them. They are searched now.</dd></div>
+            <div><dt>Answers point at a line</dt><dd>Each sentence links to the words in the note that it rests on. If there is no such line, the page says so.</dd></div>
+            <div><dt>A stricter check</dt><dd>A number has to sit next to the thing it measures, a "no" can't be dropped, and any drug named has to be in the note.</dd></div>
+        </dl>
+    </section>
+
+    <section aria-labelledby="limits-title">
+        <h2 id="limits-title">What it can't do</h2>
+        <ul class="limits">
+            <li>The check compares words, numbers and drug names. It doesn't understand medicine, and <a href="/#checker">you can get mistakes past it</a>.</li>
+            <li>A highlighted line means those words are in the note. It doesn't mean the answer is right.</li>
+            <li>An answer can leave out something important from another part of the note.</li>
+            <li>The questions and the made-up notes come from the same person. Nobody medical has reviewed them.</li>
+            {% if public_demo %}
+            <li>When Gemini is busy, the site shows the closest part of the note and doesn't write an answer.</li>
+            {% else %}
+            <li>The search covers a sample of the real notes, not all of them.</li>
+            {% endif %}
+        </ul>
+    </section>
+
+    <section aria-labelledby="notes-title">
+        <h2 id="notes-title">The notes themselves</h2>
+        <details class="charts">
+            <summary>Show the charts of {{ 'the ten made-up notes' if public_demo else 'the real notes, drawn on this computer' }}</summary>
+            <div class="charts__grid">
+                {{ chart('eda_note_length.png', 1484, 658, 'Note length', 'How many words each note has') }}
+                {{ chart('eda_section_headers.png', 1333, 883, 'Sections', 'How often each section heading appears') }}
+                {{ chart('eda_condition_subsets.png', 1184, 659, 'Conditions', 'How many notes mention words for three common conditions') }}
+                {{ chart('eda_chunk_lengths.png', 1484, 583, 'Passage length', 'Size of the pieces the search reads') }}
+                {{ chart('eda_chunks_per_note.png', 1481, 583, 'Passages per note', 'How many pieces each note is cut into') }}
+                {{ chart('eda_wordfreq_before.png', 1484, 583, 'Common words', 'The most frequent words, before clean-up') }}
+                {{ chart('eda_wordfreq_after.png', 1484, 583, 'Common words after clean-up', 'The same count once filler words are removed') }}
+                {{ chart('eda_wordcloud_full.png', 1424, 734, 'Word cloud', 'Frequent words, before clean-up') }}
+                {{ chart('eda_wordcloud_sample.png', 1424, 734, 'Word cloud after clean-up', 'Frequent words once filler is removed') }}
+            </div>
+        </details>
+    </section>
+</main>
+
+<footer class="foot">
+    <div class="wrap">
+        <p class="foot__name">{{ mark_logo() }}Clinical Evidence Assistant</p>
+        <p>A portfolio project. Don't use it for medical decisions.</p>
+        <p><a href="https://github.com/abinashprasana/clinical-rag-mimic" target="_blank" rel="noopener noreferrer">Source code<span class="sr-only"> (opens in a new tab)</span></a></p>
+    </div>
+</footer>
+</body>
+</html>

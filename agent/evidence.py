@@ -13,9 +13,11 @@ from core.drugs import ingredients
 from core.notes import stem
 
 _HEADER = re.compile(r'^\[[^\]]+\]\s*')
-# Line breaks, sentence ends (not the dot of "1."), and the start of a
-# numbered item written on the same line as the one before it.
-_BREAK = re.compile(r'\n+|(?<=[.!?;])(?<!^\d\.)(?<!^\d\d\.)(?<!\s\d\.)(?<!\s\d\d\.)\s+|\s+(?=\d{1,2}\.\s+[A-Z])',
+# Line breaks, sentence ends (not the dot of "1." or "E. coli", but that of
+# "hospital day 1."), and the start of a numbered item written on the same line
+# as the one before it.
+_BREAK = re.compile(r'\n+|(?<=[.!?;])(?<!^\d\.)(?<!^\d\d\.)(?<!\s\d\.)(?<!\s\d\d\.)(?<!\b[A-Z]\.)\s+|(?<=\bday \d\.)\s+'
+                    r'|(?<!\bday)\s+(?=\d{1,2}\.\s+[A-Z])',
                     re.MULTILINE)
 _ITEM_NUMBER = re.compile(r'^\d{1,2}\.\s+')
 _COMMA = re.compile(r',\s+')

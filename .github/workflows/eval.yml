@@ -67,8 +67,6 @@ jobs:
 
   browser:
     name: Browser tests
-    # Screenshot comparisons are skipped: the reference images are from
-    # Windows and text renders differently here.
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -85,4 +83,4 @@ jobs:
       - run: pip install -r requirements.txt
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - run: npx playwright test --ignore-snapshots
+      - run: npx playwright test

@@ -113,8 +113,8 @@ test("links lead to the workspace with the question box ready", async ({ page })
   await calm(page);
   await page.goto("/");
   await page.locator(".bar .button").click();
-  await expect(page).toHaveURL(/\/room#assistant-panel$/);
-  await expect(page.locator("#app-shell")).toBeVisible();
+  await expect(page).toHaveURL(/\/room$/);
+  await expect(page.locator("#question")).toBeVisible();
 });
 
 test("asks nothing of other sites and breaks no security policy", async ({ page }) => {

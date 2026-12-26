@@ -42,3 +42,13 @@ def test_quoted_list_marks_every_item_and_refusals_nothing():
 def test_offsets_point_at_the_sentence():
     answer = 'The heart rate was 102. Lives with spouse.'
     assert [answer[t['start']:t['end']] for t in trace(answer, PASSAGES)] == ['The heart rate was 102.', 'Lives with spouse.']
+
+
+def test_lines_are_not_cut_at_an_initial_or_a_hospital_day():
+    culture = [{'chunk_idx': 0, 'chunk_text': '[Pertinent Results] Urine culture growing E. coli with sensitivities pending. WBC 12.0.'}]
+    (sentence,) = trace('The urine culture grew E. coli.', culture)
+    assert [culture[0]['chunk_text'][m['start']:m['end']] for m in sentence['marks']] == [
+        'Urine culture growing E. coli with sensitivities pending.']
+    course = [{'chunk_idx': 0, 'chunk_text': '[Brief Hospital Course] Rate controlled by hospital day 1. Anticoagulation with apixaban was started.'}]
+    (sentence,) = trace('Anticoagulation with apixaban was started.', course)
+    assert [course[0]['chunk_text'][m['start']:m['end']] for m in sentence['marks']] == ['Anticoagulation with apixaban was started.']

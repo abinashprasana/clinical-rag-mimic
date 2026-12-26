@@ -182,3 +182,23 @@ def test_gemini_failure_is_logged_without_the_question(monkeypatch, caplog):
     monkeypatch.setattr(demo_runtime, 'get_client', lambda: Broken())
     run_turn('What medications was the pneumonia patient discharged on?')
     assert 'RuntimeError' in caplog.text and 'pneumonia' not in caplog.text
+
+
+def test_visitors_during_a_cold_start_wait_for_the_connection(monkeypatch):
+    """They used to be told there was no Gemini at all."""
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+    made = []
+
+    def slow_client(api_key):
+        time.sleep(0.05)
+        made.append(object())
+        return made[-1]
+
+    monkeypatch.setattr(demo_runtime.genai, 'Client', slow_client)
+    monkeypatch.setattr(demo_runtime.config, 'GEMINI_API_KEY', 'test')
+    monkeypatch.setattr(demo_runtime, '_client', None)
+    monkeypatch.setattr(demo_runtime, '_client_checked', False)
+    with ThreadPoolExecutor(4) as pool:
+        clients = list(pool.map(lambda _: demo_runtime.get_client(), range(4)))
+    assert len(made) == 1 and set(clients) == set(made)

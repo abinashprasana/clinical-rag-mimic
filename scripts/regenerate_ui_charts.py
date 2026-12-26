@@ -29,9 +29,9 @@ CHART_DIR = os.path.join(OUTPUT_DIR, 'ui_charts')
 WORD_COLORS = [
     viz_style.ACCENT_LIGHT,
     viz_style.ACCENT,
-    '#70B8C2',
-    '#5897A4',
-    '#A8BBC1',
+    '#5F8696',
+    '#465761',
+    '#8A5A17',
 ]
 
 

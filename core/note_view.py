@@ -6,7 +6,7 @@ admission id, and app.py allows that from this machine alone.
 import re
 
 from config import MIMIC_SECTIONS
-from demo.notes import FOLDER_LABELS
+from demo.notes import FOLDER_LABELS, SUGGESTED
 
 _HEADER = re.compile(r'^\[([^\]]+)\]\s*')
 _ORDER = {name.lower(): i for i, name in enumerate(MIMIC_SECTIONS)}
@@ -32,8 +32,8 @@ class NoteView:
         return out
 
     def note(self, note_id):
-        """{note_id, sections: [{chunk_idx, section, offset, text}]} in chart
-        order, or None. offset is where text starts in the passage, so the
+        """{note_id, sections: [{chunk_idx, section, offset, text}], suggested}
+        in chart order, or None. suggested is empty for real notes. offset is where text starts in the passage, so the
         positions agent.evidence returns can be placed in it."""
         passages = self._notes.get(str(note_id))
         if not passages:
@@ -45,4 +45,5 @@ class NoteView:
             sections.append({'chunk_idx': p['chunk_idx'], 'section': header.group(1) if header else '',
                              'offset': offset, 'text': p['chunk_text'][offset:]})
         sections.sort(key=lambda s: (_ORDER.get(s['section'].lower(), len(_ORDER)), s['chunk_idx']))
-        return {'note_id': str(note_id), 'sections': sections}
+        suggested = SUGGESTED.get(int(note_id), []) if self.fabricated else []
+        return {'note_id': str(note_id), 'sections': sections, 'suggested': [question for question, _ in suggested]}

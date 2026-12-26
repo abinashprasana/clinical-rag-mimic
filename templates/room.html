@@ -1,0 +1,92 @@
+{%- macro asset(name) %}{{ url_for('static', filename=name) }}{% endmacro -%}
+{%- from '_brand.html' import mark_logo -%}
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+    <meta name="color-scheme" content="light">
+    <meta name="theme-color" content="#FBFBF6">
+    <title>The records room | Clinical Evidence Assistant</title>
+    <link rel="icon" href="{{ asset('favicon.svg') }}" type="image/svg+xml">
+    <link rel="preload" href="{{ asset('fonts/AtkinsonHyperlegibleNext.woff2') }}" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="{{ asset('css/base.css') }}">
+    <link rel="stylesheet" href="{{ asset('css/room.css') }}">
+    <script src="{{ asset('js/room.js') }}" defer></script>
+</head>
+<body class="room" data-public="{{ 'true' if public_demo else 'false' }}">
+<a class="skip" href="#question">Skip to the question box</a>
+
+<header class="bar">
+    <a class="bar__name" href="/">{{ mark_logo() }}<span>Clinical Evidence Assistant</span></a>
+    <nav aria-label="Main">
+        <a href="/evidence">Test results</a>
+        <button class="button button--small button--quiet" id="start-over" type="button">Start over</button>
+    </nav>
+</header>
+
+<noscript><p class="noscript">Asking questions here needs JavaScript. You can still <a href="/">see how it works</a> and <a href="/evidence">read the test results</a> without it.</p></noscript>
+
+<main class="desk" id="desk" data-view="ask">
+    <h1 class="sr-only">The records room</h1>
+    <section class="rack" id="pane-folders" aria-labelledby="folders-title">
+        <h2 id="folders-title">Folders</h2>
+        <div class="rack__list" id="folders" role="radiogroup" aria-labelledby="folders-title"></div>
+        <form class="rack__find" id="find" hidden>
+            <label for="admission">Admission number</label>
+            <input id="admission" name="admission" inputmode="numeric" autocomplete="off" maxlength="12" pattern="[0-9]+">
+            <button class="button button--small" type="submit">Open</button>
+            <p id="find-status" role="status"></p>
+            <p class="rack__small">Real notes aren't listed. They open by number, on this computer only.</p>
+        </form>
+        <p class="rack__small" id="made-up" hidden>These ten patients are made up, and so are their notes.</p>
+    </section>
+
+    <section class="folder" id="pane-note" aria-labelledby="note-title">
+        <div class="folder__tab"><h2 id="note-title" tabindex="-1">No folder open</h2></div>
+        <div class="folder__body">
+            <nav class="jump" id="jump" aria-label="Sections of the note" hidden></nav>
+            <div class="paper" id="paper" tabindex="0" role="region" aria-label="The whole note">
+                <p class="paper__hint" id="no-line" hidden></p>
+                <div id="note"></div>
+                <div class="empty" id="empty">
+                    <img src="{{ asset('room/bell.webp') }}" width="280" height="262" alt="">
+                    <p><b>No folder is open.</b> Pick one, or name the patient in your question by age, condition or admission number.</p>
+                </div>
+            </div>
+            <div class="folder__cover" id="cover" aria-hidden="true"></div>
+        </div>
+    </section>
+
+    <section class="ask" id="pane-ask" aria-labelledby="ask-title">
+        <h2 class="sr-only" id="ask-title">Your questions</h2>
+        <div class="talk" id="talk" tabindex="0" role="region" aria-label="Answers so far">
+            <div class="talk__first" id="first">
+                <p class="talk__title">Ask this folder something.</p>
+                <p>The answer comes with its line highlighted in the note. If the note doesn't say, you'll be told.</p>
+            </div>
+            <ol class="turns" id="turns"></ol>
+        </div>
+        <div class="composer">
+            <div class="suggest" id="suggest" role="group" aria-label="Suggested questions" hidden></div>
+            <form id="composer" novalidate>
+                <label for="question" id="question-label">Your question</label>
+                <div class="composer__row">
+                    <textarea id="question" name="question" rows="1" maxlength="4000" autocomplete="off"></textarea>
+                    <button class="button" id="send" type="submit">Ask</button>
+                    <button class="button button--stop" id="stop" type="button" hidden>Stop</button>
+                </div>
+            </form>
+            <p class="composer__small">{% if public_demo %}Your question goes to Gemini, so don't type anything about a real person.{% else %}Answers are written on this computer.{% endif %} Not for medical decisions.</p>
+        </div>
+    </section>
+</main>
+
+<nav class="views" aria-label="Parts of the room">
+    <button type="button" data-to="folders">Folders</button>
+    <button type="button" data-to="note">Note</button>
+    <button type="button" data-to="ask" aria-current="true">Ask</button>
+</nav>
+<p class="sr-only" id="status" role="status"></p>
+</body>
+</html>

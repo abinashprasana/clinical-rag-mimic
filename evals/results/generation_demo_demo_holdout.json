@@ -3,8 +3,8 @@
     "corpus": "demo",
     "reviewed_only": true,
     "n_questions": 40,
-    "run_at": "2026-09-30T18:26:15+00:00",
-    "git_commit": "c922279"
+    "run_at": "2026-12-26T01:45:36+00:00",
+    "git_commit": "26305df"
   },
   "generator": "google/flan-t5-base",
   "answer_mode": "hybrid",
@@ -13,11 +13,11 @@
   "scores": {
     "headline": {
       "answer_correctness": {
-        "k": 20,
+        "k": 21,
         "n": 29,
-        "rate": 0.6896551724137931,
-        "low": 0.5076986576690685,
-        "high": 0.8272438325551679
+        "rate": 0.7241379310344828,
+        "low": 0.5428286758313405,
+        "high": 0.8530124489791204
       },
       "refusal_accuracy": {
         "k": 5,
@@ -71,11 +71,11 @@
         "high": 1.0
       },
       "medication_list": {
-        "k": 5,
+        "k": 6,
         "n": 6,
-        "rate": 0.8333333333333334,
-        "low": 0.43649717781352987,
-        "high": 0.9699466302516935
+        "rate": 1.0,
+        "low": 0.6096657120978346,
+        "high": 1.0
       },
       "multi_section": {
         "k": 3,
@@ -107,19 +107,19 @@
       }
     },
     "gate": {
-      "drafts_checked": 34,
-      "first_check_passed": 33,
-      "retried": 1,
+      "drafts_checked": 35,
+      "first_check_passed": 34,
+      "retried": 0,
       "retry_changed_draft": 0,
       "outcomes": {
-        "shown": 24,
-        "model_refusal": 9,
-        "fda_card": 4,
+        "shown": 26,
+        "model_refusal": 8,
         "refused_by_gate": 1,
+        "fda_card": 3,
         "clarified": 2
       },
       "answerable_refused_by_gate": 1
     },
-    "mean_latency_s": 5.52343765499536
+    "mean_latency_s": 5.90447001249413
   }
 }

@@ -1,0 +1,31 @@
+.page { padding-block: clamp(2.5rem, 7vh, 4.5rem) 5rem; display: grid; gap: clamp(3rem, 8vh, 5rem); grid-template-columns: minmax(0, 1fr); }
+.page__head { display: grid; gap: 1.25rem; }
+.page__head p, .page section > p { max-width: 44rem; }
+.page h2 { font-size: clamp(2.5rem, 4.5vw, 3.75rem); margin-bottom: 1.25rem; }
+.page section > h3 { margin-top: 2rem; }
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr)); gap: 1.5rem 3rem; margin: 0; border-block: 2px solid var(--ink); padding-block: 1.5rem; }
+.facts dt { font-weight: 700; }
+.facts dd { margin: 0; color: var(--slate); overflow-wrap: anywhere; }
+.facts b { display: block; font: 400 3.25rem/1.05 var(--display); color: var(--ink); }
+.eval-table-title { font-weight: 700; margin: 2rem 0 .625rem; }
+.eval-table-wrap { overflow-x: auto; }
+.eval-table { width: 100%; min-width: 34rem; border-collapse: collapse; font-size: 1rem; }
+.eval-table--wide { min-width: 52rem; }
+.eval-table th, .eval-table td { text-align: left; vertical-align: top; padding: .7rem 1rem .7rem 0; border-bottom: 1px solid var(--rule); font-variant-numeric: tabular-nums; }
+.eval-table thead th { border-bottom: 2px solid var(--ink); font-weight: 700; }
+.eval-table tbody th { font-weight: 400; max-width: 24rem; }
+.eval-table small { display: inline-block; margin-left: .35rem; font-size: .9375rem; color: var(--slate); }
+.eval-table__pending { color: var(--slate); }
+.eval-note { margin-top: .875rem; font-size: 1rem; color: var(--slate); max-width: 44rem; }
+.changes { margin: 0; display: grid; border-top: 1px solid var(--rule); }
+.changes div { display: grid; grid-template-columns: minmax(0, 17rem) minmax(0, 44rem); gap: .25rem 2rem; padding-block: 1.125rem; border-bottom: 1px solid var(--rule); }
+.changes dt { font-weight: 700; }
+.changes dd { margin: 0; }
+.limits { display: grid; gap: .875rem; max-width: 46rem; }
+.limits li { padding-left: 1.125rem; border-left: 3px solid var(--tile); }
+.charts summary { cursor: pointer; width: fit-content; padding: .75rem 0; font-weight: 700; color: var(--deep); }
+.charts__grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(26rem, 100%), 1fr)); gap: 2.5rem; margin-top: 1rem; }
+.chart { margin: 0; }
+.chart figcaption { margin-top: .5rem; font-size: 1rem; }
+.foot a { color: var(--paper); }
+@media (max-width: 700px) { .changes div { grid-template-columns: minmax(0, 1fr); } .bar nav a:not(.button) { display: none; } }

@@ -90,6 +90,9 @@ def route_node(state: AgentState) -> AgentState:
 def make_select_note_node(embedding_model, faiss_index, provenance, directory):
     def select_note_node(state: AgentState) -> AgentState:
         if state.get('note_filter'):
+            other = None if state.get('note_confirmed') else directory.someone_else(state['question'], state['note_filter'])
+            if other:
+                return {'route': 'clarify', 'clarification_question': directory.ask(other), 'choices': other.candidates}
             return {'note_id': str(state['note_filter'])}
         choice = directory.choose(
             state['question'], lambda: score_notes(state['question'], embedding_model, faiss_index, provenance))
@@ -97,7 +100,7 @@ def make_select_note_node(embedding_model, faiss_index, provenance, directory):
             return {'note_id': choice.note_id}
         if choice.problem == 'vague' and state.get('active_note'):
             return {'note_id': state['active_note']}
-        return {'route': 'clarify', 'clarification_question': directory.ask(choice)}
+        return {'route': 'clarify', 'clarification_question': directory.ask(choice), 'choices': choice.candidates}
     return select_note_node
 
 
@@ -307,19 +310,21 @@ def _session(thread_id):
         return session
 
 
-def new_turn(question: str, session: Session | None = None, note_id: str | None = None) -> AgentState:
+def new_turn(question: str, session: Session | None = None, note_id: str | None = None,
+             confirmed: bool = False) -> AgentState:
     session = session or Session()
     return {
         'question': question,
         'earlier_questions': session.questions[-3:],
         'active_note': session.note_id,
         'note_filter': note_id,
+        'note_confirmed': confirmed,
         'needs_clarification': False,
         'retrieved_chunks': [],
     }
 
 
-def run_turn(question: str, thread_id: str, note_id: str | None = None) -> AgentState:
+def run_turn(question: str, thread_id: str, note_id: str | None = None, confirmed: bool = False) -> AgentState:
     """One turn of a conversation. A reply such as "the 68 year old with
     pneumonia" to "which patient?" finishes the question that was waiting."""
     session = _session(thread_id)
@@ -330,7 +335,7 @@ def run_turn(question: str, thread_id: str, note_id: str | None = None) -> Agent
             condition = re.sub(r'^(?:the|an?)\s+', '', reply, flags=re.IGNORECASE)
             reply = f'the {condition} patient'
         asked = f"{session.unanswered.rstrip(' ?.')} for {reply}?"
-    state = get_graph().invoke(new_turn(asked, session, note_id))
+    state = get_graph().invoke(new_turn(asked, session, note_id, confirmed))
 
     session.questions = [*session.questions, question][-3:]
     session.note_id = state.get('note_id') or session.note_id

@@ -3,30 +3,30 @@
     "corpus": "demo",
     "reviewed_only": true,
     "n_questions": 40,
-    "run_at": "2026-09-30T20:12:14+00:00",
-    "git_commit": "b930bc5"
+    "run_at": "2026-12-26T13:22:14+00:00",
+    "git_commit": "ce1981e"
   },
-  "runtime": "gemini-flash-lite-latest (retrieval-augmented, local fallback)",
+  "runtime": "gemini-3.5-flash-lite (retrieval-augmented, local fallback)",
   "attempted": 40,
   "answered_by_gemini": 34,
-  "scored": 35,
-  "fallback_answers_excluded": 0,
+  "scored": 34,
+  "fallback_answers_excluded": 1,
   "recall@5": {
-    "mean": 0.8908045977011495,
-    "low": 0.7872126436781608,
-    "high": 0.9655172413793104
+    "mean": 0.9345238095238094,
+    "low": 0.8630952380952381,
+    "high": 0.9822916666666665
   },
   "mrr": {
-    "mean": 0.6448275862068965,
-    "low": 0.5327586206896552,
-    "high": 0.7626867816091952
+    "mean": 0.8363095238095238,
+    "low": 0.744047619047619,
+    "high": 0.9285714285714286
   },
   "answer_correctness": {
-    "k": 15,
-    "n": 29,
-    "rate": 0.5172413793103449,
-    "low": 0.34431021881994717,
-    "high": 0.6861390984731652
+    "k": 26,
+    "n": 28,
+    "rate": 0.9285714285714286,
+    "low": 0.7735463743160095,
+    "high": 0.9801879358846942
   },
   "refusal_accuracy": {
     "k": 6,
@@ -36,10 +36,10 @@
     "high": 1.0
   },
   "routing_accuracy": {
-    "k": 2,
+    "k": 5,
     "n": 5,
-    "rate": 0.4,
-    "low": 0.11762077423264783,
-    "high": 0.769275718723987
+    "rate": 1.0,
+    "low": 0.5655175352168251,
+    "high": 1.0
   }
 }

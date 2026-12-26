@@ -9,7 +9,8 @@ _AMOUNT_WORDS = re.compile(r'\b(?:how much|how often|safe amount|too much|side e
 # Someone's record: a patient, an age, an id, or prescribing in the past tense.
 _RECORD_WORDS = re.compile(
     r"\bpatient(?:'?s)?\b|\b\d{1,3}[\s-]+years?[\s-]+old\b|\b\d{6,}\b|\b(?:admission|admitted|discharged?|inpatient)\b"
-    r'|\b(?:was|were|did|had|been)\b[^?]*\b(?:prescribed?|given|started|taking|take|receiv\w+|sent home|on)\b',
+    r'|\b(?:was|were|did|had|been)\b[^?]*\b(?:prescribed?|given|started|taking|take|receiv\w+|sent home|on)\b'
+    r'|\b(?:was|were|did|had)\b[^?]*\bdos(?:e|age)s?\b|\btheir\s+(?:[\w-]+\s+){0,2}dos(?:e|age)s?\b',   # "Did the dose change?"
     re.IGNORECASE)
 _ADVICE_WORDS = re.compile(
     r'\bshould (?:i|we|he|she|they)\b|\bcan i\b|\brecommend(?: me)? an? (?:medication|drug|dose)', re.IGNORECASE)

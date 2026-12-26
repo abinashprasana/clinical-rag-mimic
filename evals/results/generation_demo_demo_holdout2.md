@@ -2,7 +2,7 @@ Corpus demo, 40 questions. Rates with 95% Wilson intervals. Routing is offline k
 
 | measure | result |
 |---|---|
-| Answer correctness (answer questions) | 16/29 = 55% [38%, 72%] |
+| Answer correctness (answer questions) | 17/29 = 59% [41%, 74%] |
 | Refusal accuracy (unanswerable questions) | 6/6 = 100% [61%, 100%] |
 | Routing accuracy (clarify and FDA questions) | 5/5 = 100% [57%, 100%] |
 |   of which clarify | 2/2 = 100% [34%, 100%] |
@@ -15,7 +15,7 @@ Corpus demo, 40 questions. Rates with 95% Wilson intervals. Routing is offline k
 | fda_dosage | 3/3 = 100% [44%, 100%] |
 | medication_list | 5/6 = 83% [44%, 97%] |
 | multi_section | 2/5 = 40% [12%, 77%] |
-| negation | 0/5 = 0% [0%, 43%] |
+| negation | 1/5 = 20% [4%, 62%] |
 | single_fact | 7/10 = 70% [40%, 89%] |
 | unanswerable | 6/6 = 100% [61%, 100%] |
 
