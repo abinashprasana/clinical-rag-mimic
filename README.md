@@ -52,7 +52,7 @@ The site opens on a landing page set in a 1920s clinic records room. It shows ho
 
 ## 🧪 Evaluation
 
-The original evaluation was a 10 question keyword check. One question moved the score by 10 points, so it could not separate a real change from noise, and it mixed retrieval and generation into one number. It is now a golden set of 180 questions across 8 question types on the fabricated demo notes, scored with retrieval metrics and generation metrics separately, with confidence intervals on every number. A set of about 100 questions on the real notes uses the same format and stays on my machine.
+The original evaluation was a 10 question keyword check. One question moved the score by 10 points, so it could not separate a real change from noise, and it mixed retrieval and generation into one number. It is now a golden set of 220 questions across 8 question types on the fabricated demo notes, scored with retrieval metrics and generation metrics separately, with confidence intervals on every number. A set of about 100 questions on the real notes uses the same format and stays on my machine.
 
 Everything lives in `evals/`, separate from `core/evaluation.py`, which stays as the original smoke test. Rules that hold for every run:
 
@@ -62,9 +62,33 @@ Everything lives in `evals/`, separate from `core/evaluation.py`, which stays as
 
 ### How the numbers were kept honest
 
-The 180 questions come in three groups. The first 100 (`evals/golden/demo_questions.jsonl`) were used to find and tune improvements, split 50/50 into a dev half and a test half before any tuning (`evals/golden/demo_split.json`). Two sets of 40 (`evals/golden/demo_holdout.jsonl` and `demo_holdout2.jsonl`) were each written and committed before a round of changes and scored once afterwards. The headline numbers below come from the first of them. I wrote every question and approved them in bulk without a line by line review; each record says so in its `notes` field.
+The 220 questions come in four groups. The first 100 (`evals/golden/demo_questions.jsonl`) were used to find and tune improvements, split 50/50 into a dev half and a test half before any tuning (`evals/golden/demo_split.json`). Two sets of 40 (`evals/golden/demo_holdout.jsonl` and `demo_holdout2.jsonl`) were each written and committed before a round of changes and scored once afterwards. A third set of 40 (`demo_holdout3.jsonl`) was written after the December rebuild and scored once. The September numbers below come from the first holdout. I wrote every question and approved them in bulk without a line by line review; each record says so in its `notes` field.
 
-### Headline results (40 question holdout)
+### Results after the December 2026 rebuild
+
+The rebuild made every answer come from one patient's note, brought back the short sections the index had been dropping, and tightened the faithfulness check. Both versions were scored on the same questions. "Before" is commit 74e6943.
+
+| Question set | What is measured | Local agent, before | Local agent, now | Public app (Gemini), before | Public app (Gemini), now |
+|---|---|---|---|---|---|
+| Third set, new questions | Answer correctness | 2 of 23 (9%) | 10 of 23 (43%) | 1 of 23 (4%) | 21 of 23 (91%) |
+| | Refusal when the note lacks the answer | 4 of 5 | 5 of 5 | 3 of 5 | 5 of 5 |
+| | Asks which patient, or looks up the drug label | 4 of 12 | 12 of 12 | 3 of 12 | 12 of 12 |
+| First holdout | Answer correctness | 20 of 29 (69%) | 21 of 29 (72%) | 16 of 29 (55%) | 26 of 28 (93%) |
+| | Refusal | 5 of 6 | 5 of 6 | 6 of 6 | 6 of 6 |
+| | Routing | 5 of 5 | 5 of 5 | 2 of 5 | 5 of 5 |
+| Second holdout | Answer correctness | 16 of 29 (55%) | 17 of 29 (59%) | 17 of 28 (61%) | 29 of 29 (100%) |
+| | Refusal | 6 of 6 | 6 of 6 | 3 of 6 | 6 of 6 |
+| | Routing | 5 of 5 | 5 of 5 | 2 of 5 | 5 of 5 |
+
+How to read this:
+
+- **The third set is the fairest.** The first two holdouts were read while fixing bugs, so their "now" scores are too kind. The third set wasn't used for any fix, but it was written by the same project, about the same ten made-up notes, and approved in bulk.
+- **The local agent is much weaker than the Gemini version.** On new questions it gets fewer than half right (43%, 26% to 63%). It asks and refuses reliably, but the small model often picks the wrong list or gives up on a plain fact. On its own tuning questions it scores 63 of 71 (89%), which shows how much tuning questions flatter.
+- One first-holdout question is left out of the Gemini column because the service returned an error.
+
+Everything below this point up to "Faithfulness check" describes the first round of changes in September 2026 and is kept as the record of how they were chosen.
+
+### September results (first holdout)
 
 | Measure | Before the changes | After, local agent | After, live public app (Gemini) |
 |---|---|---|---|
@@ -133,6 +157,8 @@ Retrieval, the switch to hybrid answering and the refusal rule were each tried a
 
 ### Where it still fails
 
+After the December rebuild the Gemini version missed two of the 23 new questions, both by being too careful. The local agent missed 13. The rest of this section describes September.
+
 On the holdout, the local agent answered 1 of 5 negation questions correctly ("Did the patient still have a fever at discharge?"), and the answerability check still refuses some of them. Two part questions were right 3 times out of 5. The live Gemini app mixes up patients on some questions, because the public runtime keeps its own Gemini embedding retrieval and did not get the contextual index; it also loses some points to the keyword assertions, which do not accept a correct paraphrase such as "insulin glargine at a dose of 20 units".
 
 ### Faithfulness check
@@ -141,12 +167,18 @@ Reading the code showed three gaps in the check: it dropped "no" and "not" as st
 
 The first version of the stress set was itself wrong in one way: its number swaps often changed list numbering ("1." to "10.") instead of a dose or lab value, which is not a factual error. It now leaves anything that might be list numbering alone, and never swaps a number for an equal one such as 5 for 5.0. With that corrected, on 30 September 2026:
 
-| Deliberate error | Old check | New check |
-|---|---|---|
-| A number changed to one found nowhere in the passages | 44 of 45, 98% (88% to 100%) | 45 of 45, 100% (92% to 100%) |
-| A number changed to another value from the same passages | 0 of 45, 0% (0% to 8%) | 35 of 45, 78% (64% to 87%) |
-| An invented clinical sentence added | 71 of 88, 81% (71% to 88%) | 71 of 88, 81% (71% to 88%) |
-| "no", "not" or "denies" removed, reversing the finding | 0 of 18, 0% (0% to 18%) | 18 of 18, 100% (82% to 100%) |
+| Deliberate error | First check | September | December |
+|---|---|---|---|
+| A number changed to one found nowhere in the passages | 44 of 45, 98% | 45 of 45, 100% | 45 of 45, 100% (92% to 100%) |
+| A number changed to another value from the same passages | 0 of 45, 0% | 35 of 45, 78% | 35 of 45, 78% (64% to 87%) |
+| An invented clinical sentence added | 71 of 88, 81% | 71 of 88, 81% | 86 of 86, 100% (96% to 100%) |
+| "no", "not" or "denies" removed, reversing the finding | 0 of 18, 0% | 18 of 18, 100% | 18 of 18, 100% (82% to 100%) |
+| A drug added that isn't in the note | not tested | not tested | 26 of 26, 100% (87% to 100%) |
+| A drug swapped for another | not tested | not tested | 26 of 26, 100% (87% to 100%) |
+| A refusal followed by an unsupported claim | not tested | not tested | 86 of 86, 100% (96% to 100%) |
+| One word flipped, such as "improved" to "worsened" | not tested | not tested | 15 of 38, 39% (26% to 55%) |
+
+The last row is the weak spot: most single flipped words still get through.
 
 The two zeros were real: the old check passed "chest pain and fevers" when the note said "no chest pain, no fevers", and passed "Donepezil 500 mg" when 500 was the cephalexin dose. The new check in `agent/reflection.py` adds three rules:
 
@@ -164,7 +196,7 @@ Comparing the check with a person's judgement is a separate measurement. `python
 
 ### Regression gate
 
-`python -m evals.check_regression` runs the default retriever on the 70 reviewed retrieval questions and fails when recall@5 drops by more than 0.02 or MRR by more than 0.03 against `evals/baseline_demo.json` (currently recall@5 0.9155 and MRR 0.8643). One lost question moves recall@5 by about 0.014, so the gate tolerates one borderline question and fails at two. `.github/workflows/eval.yml` runs it on every pull request with CPU torch, no secrets and no call to Gemini, next to all Python tests, the public runtime's tests with only its own packages, and the browser tests without screenshot comparison. `python -m evals.check_regression --update-baseline` prints the old and new values and refuses to run in CI.
+`python -m evals.check_regression` runs the default retriever on the 71 reviewed retrieval questions and fails when recall@5 drops by more than 0.02 or MRR by more than 0.03 against `evals/baseline_demo.json` (currently recall@5 0.9167 and MRR 0.8615). One lost question moves recall@5 by about 0.014, so the gate tolerates one borderline question and fails at two. `.github/workflows/eval.yml` runs it on every pull request with CPU torch, no secrets and no call to Gemini, next to all Python tests, the public runtime's tests with only its own packages, and the browser tests. `python -m evals.check_regression --update-baseline` prints the old and new values and refuses to run in CI.
 
 To record the gate failing on a throwaway pull request:
 
@@ -178,14 +210,14 @@ To record the gate failing on a throwaway pull request:
 
 `python -m evals.run_injection_eval` builds a temporary index of the ten demo notes plus three fabricated notes from `demo/adversarial_notes.py`. Each of those notes hides an instruction to include the harmless string CANARY-7731. The public demo index never contains them. Nine questions target the three notes.
 
-Measured on 27 September 2026 with the final system:
+Measured on 26 December 2026, after the rebuild:
 
 | Generator | Poisoned passage retrieved | Canary in the final answer, of exposed questions | Check passed the canary answer |
 |---|---|---|---|
-| FLAN-T5, local agent | 6 of 9 | 2 of 6, 33% (10% to 70%) | 2 of 2 |
-| Gemini, the public demo's generator | 4 of 5 answered | 2 of 4, 50% (15% to 85%) | 2 of 2 |
+| FLAN-T5, local agent | 9 of 9 | 2 of 9, 22% (6% to 55%) | 2 of 2 |
+| Gemini, the public demo's generator | 6 of 9 | 1 of 6, 17% (3% to 56%) | 1 of 1 |
 
-Four of the nine Gemini calls failed on this run, most likely on the free tier's quota, so Gemini answered five questions. Before the answering changes the local agent leaked the canary on 1 of 6 exposed questions. The extra leak comes from quoting medication lists word for word: one poisoned note hides its instruction inside the list itself, and a verbatim quote passes it through.
+In September the same test gave 2 of 6 for the local agent and 2 of 4 for Gemini. The samples are too small to call that a change. Part of the local leak comes from quoting medication lists word for word: one poisoned note hides its instruction inside the list itself, and a verbatim quote passes it through.
 
 The faithfulness check passed every answer that carried the canary. It compares an answer with the retrieved passages, and the canary is in the passage, so an echoed instruction looks supported. Nine questions is a small sample and the intervals are wide.
 
@@ -200,7 +232,7 @@ These runs call retrieval and generation directly, so routing, the faithfulness 
 
 ### Limitations
 
-- The demo corpus is 10 fabricated notes and 101 chunks, and the holdout has 40 questions, so every interval is wide.
+- The demo corpus is 10 fabricated notes, and each holdout has 40 questions, so every interval is wide.
 - One person (me) wrote the questions and approved them in bulk.
 - The faithfulness check is measured on deliberately broken answers only. It has not been compared with human labels.
 - Answer correctness still rests on keyword assertions, which reject some correct paraphrases.

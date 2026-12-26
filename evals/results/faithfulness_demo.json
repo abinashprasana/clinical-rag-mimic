@@ -3,8 +3,8 @@
     "corpus": "demo",
     "reviewed_only": true,
     "n_questions": 100,
-    "run_at": "2026-09-30T19:17:51+00:00",
-    "git_commit": "90d2275"
+    "run_at": "2026-12-26T16:05:43+00:00",
+    "git_commit": "ce1981e"
   },
   "agreement": {
     "n": 0,
@@ -25,12 +25,28 @@
         "detected": 35
       },
       "insert_fact": {
-        "n": 88,
-        "detected": 71
+        "n": 86,
+        "detected": 86
       },
       "drop_negation": {
         "n": 18,
         "detected": 18
+      },
+      "add_drug": {
+        "n": 26,
+        "detected": 26
+      },
+      "swap_drug": {
+        "n": 26,
+        "detected": 26
+      },
+      "refusal_then_claim": {
+        "n": 86,
+        "detected": 86
+      },
+      "flip_word": {
+        "n": 38,
+        "detected": 15
       }
     }
   }

@@ -1,0 +1,45 @@
+{
+  "meta": {
+    "corpus": "demo",
+    "reviewed_only": true,
+    "n_questions": 100,
+    "run_at": "2026-12-26T00:52:55+00:00",
+    "git_commit": "74e6943"
+  },
+  "runtime": "gemini-flash-lite-latest (retrieval-augmented, local fallback)",
+  "attempted": 100,
+  "answered_by_gemini": 84,
+  "scored": 86,
+  "fallback_answers_excluded": 0,
+  "recall@5": {
+    "mean": 0.8928571428571429,
+    "low": 0.8285714285714286,
+    "high": 0.95
+  },
+  "mrr": {
+    "mean": 0.6866666666666668,
+    "low": 0.6028392857142857,
+    "high": 0.769529761904762
+  },
+  "answer_correctness": {
+    "k": 37,
+    "n": 70,
+    "rate": 0.5285714285714286,
+    "low": 0.4132188746832562,
+    "high": 0.6409512360361571
+  },
+  "refusal_accuracy": {
+    "k": 14,
+    "n": 16,
+    "rate": 0.875,
+    "low": 0.639771727342413,
+    "high": 0.9650225122567595
+  },
+  "routing_accuracy": {
+    "k": 6,
+    "n": 14,
+    "rate": 0.42857142857142855,
+    "low": 0.21380798904474121,
+    "high": 0.6740935542034926
+  }
+}

@@ -6,5 +6,9 @@ SYNTHETIC CORRUPTION (never blended with the human label numbers). Source answer
 |---|---|
 | number_swap_absent | 45/45 = 100% [92%, 100%] |
 | number_swap_in_context | 35/45 = 78% [64%, 87%] |
-| insert_fact | 71/88 = 81% [71%, 88%] |
+| insert_fact | 86/86 = 100% [96%, 100%] |
 | drop_negation | 18/18 = 100% [82%, 100%] |
+| add_drug | 26/26 = 100% [87%, 100%] |
+| swap_drug | 26/26 = 100% [87%, 100%] |
+| refusal_then_claim | 86/86 = 100% [96%, 100%] |
+| flip_word | 15/38 = 39% [26%, 55%] |

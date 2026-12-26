@@ -1,0 +1,124 @@
+{
+  "meta": {
+    "corpus": "demo",
+    "reviewed_only": true,
+    "n_questions": 100,
+    "run_at": "2026-12-26T00:47:23+00:00",
+    "git_commit": "74e6943"
+  },
+  "generator": "google/flan-t5-base",
+  "answer_mode": "hybrid",
+  "judge": "google/flan-t5-large",
+  "routing": "offline keyword rules; openFDA stubbed",
+  "scores": {
+    "headline": {
+      "answer_correctness": {
+        "k": 61,
+        "n": 70,
+        "rate": 0.8714285714285714,
+        "low": 0.7733524405057483,
+        "high": 0.9308589988466248
+      },
+      "refusal_accuracy": {
+        "k": 14,
+        "n": 16,
+        "rate": 0.875,
+        "low": 0.639771727342413,
+        "high": 0.9650225122567595
+      },
+      "routing_accuracy": {
+        "k": 12,
+        "n": 14,
+        "rate": 0.8571428571428571,
+        "low": 0.6005862050302965,
+        "high": 0.9599060787285351
+      },
+      "routing_clarify": {
+        "k": 4,
+        "n": 6,
+        "rate": 0.6666666666666666,
+        "low": 0.299993315138392,
+        "high": 0.9032285888942195
+      },
+      "routing_fda": {
+        "k": 8,
+        "n": 8,
+        "rate": 1.0,
+        "low": 0.6755924351161198,
+        "high": 1.0
+      }
+    },
+    "per_category": {
+      "ambiguous": {
+        "k": 4,
+        "n": 6,
+        "rate": 0.6666666666666666,
+        "low": 0.299993315138392,
+        "high": 0.9032285888942195
+      },
+      "discharge_followup": {
+        "k": 6,
+        "n": 6,
+        "rate": 1.0,
+        "low": 0.6096657120978346,
+        "high": 1.0
+      },
+      "fda_dosage": {
+        "k": 8,
+        "n": 8,
+        "rate": 1.0,
+        "low": 0.6755924351161198,
+        "high": 1.0
+      },
+      "medication_list": {
+        "k": 13,
+        "n": 16,
+        "rate": 0.8125,
+        "low": 0.5699111903802586,
+        "high": 0.9340840092857187
+      },
+      "multi_section": {
+        "k": 8,
+        "n": 12,
+        "rate": 0.6666666666666666,
+        "low": 0.39062208887279953,
+        "high": 0.8618799089087867
+      },
+      "negation": {
+        "k": 12,
+        "n": 12,
+        "rate": 1.0,
+        "low": 0.7575059933447592,
+        "high": 1.0
+      },
+      "single_fact": {
+        "k": 22,
+        "n": 24,
+        "rate": 0.9166666666666666,
+        "low": 0.741511978067893,
+        "high": 0.9768411847029567
+      },
+      "unanswerable": {
+        "k": 14,
+        "n": 16,
+        "rate": 0.875,
+        "low": 0.639771727342413,
+        "high": 0.9650225122567595
+      }
+    },
+    "gate": {
+      "drafts_checked": 88,
+      "first_check_passed": 88,
+      "retried": 0,
+      "retry_changed_draft": 0,
+      "outcomes": {
+        "shown": 71,
+        "model_refusal": 17,
+        "fda_card": 8,
+        "clarified": 4
+      },
+      "answerable_refused_by_gate": 0
+    },
+    "mean_latency_s": 9.300651484001428
+  }
+}
