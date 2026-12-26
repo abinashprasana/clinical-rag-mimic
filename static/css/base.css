@@ -36,6 +36,29 @@
     :root { --settle: linear(0, 0.055, 0.179, 0.331, 0.482, 0.618, 0.732, 0.822, 0.89, 0.939, 0.972, 0.994, 1.006, 1.013, 1.015, 1.015, 1.013, 1.011, 1.009, 1.007, 1.005, 1.003, 1.002, 1.001, 1); }
 }
 
+/* Evening light, switched on with the lamp (static/js/light.js). */
+[data-light="evening"] {
+    color-scheme: dark;
+    --paper: #1d2830;
+    --plaster: #27353e;
+    --tile-pale: #31424c;
+    --tile: #58707c;
+    --ink: #ece7da;
+    --slate: #b4c1c6;
+    --deep: #9fcbdc;
+    --deep-hover: #bfdfea;
+    --marker: #f0d24a;
+    --pencil: #ff9d92;
+    --rule: rgb(236 231 218 / .18);
+}
+[data-light="evening"] mark { color: #17212b; }
+
+/* One page moves into the next. The bar stays where it is. */
+@media (prefers-reduced-motion: no-preference) {
+    @view-transition { navigation: auto; }
+    .bar { view-transition-name: bar; }
+}
+
 *, *::before, *::after { box-sizing: border-box; }
 html { scroll-padding-top: calc(var(--bar) + 1rem); -webkit-text-size-adjust: 100%; }
 body { margin: 0; background: var(--paper); color: var(--ink); font: 400 1.125rem/1.55 var(--body); overflow-x: clip; }
@@ -86,8 +109,8 @@ main:focus { outline: 0; }
 .bar nav a:not(.button) { color: var(--ink); text-decoration: none; padding-block: .6rem; }
 .bar nav a:not(.button):hover { text-decoration: underline; }
 .foot { background: var(--night); color: var(--mist); padding-block: 1.75rem; font-size: .9375rem; }
-.foot .logo { fill: var(--paper); }
-.foot__name { display: flex; align-items: center; gap: .625rem; flex-basis: 100%; color: var(--paper); font: 400 1.75rem/1 var(--display); letter-spacing: .012em; }
+.foot .logo { fill: #fbfbf6; }
+.foot__name { display: flex; align-items: center; gap: .625rem; flex-basis: 100%; color: #fbfbf6; font: 400 1.75rem/1 var(--display); letter-spacing: .012em; }
 .foot .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem 2rem; }
 
 @media (max-width: 760px) {

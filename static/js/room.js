@@ -7,6 +7,9 @@
     const isPublic = document.body.dataset.public === "true";
     const calm = matchMedia("(prefers-reduced-motion: reduce)");
     const phone = matchMedia("(max-width: 759px)");
+    const wideDesk = matchMedia("(min-width: 1181px)");
+    const { clamp, mix, spring, curve, OUT, IN_OUT } = window.motion;
+    const SETTLE = spring(.22);
     const SLOW_AFTER = 15000;
 
     const folders = new Map();     // fabricated folders by id; empty with real notes
@@ -18,6 +21,7 @@
     let thread = newThread();
     let asked = new Set();
     let opening = 0;
+    let started = false;           // the first folder is already on the desk
 
     function newThread() {
         if (crypto.randomUUID) return crypto.randomUUID();
@@ -88,7 +92,7 @@
     // Opens a folder, or none. answer: the reply whose lines to mark.
     async function openFolder(id, { record = false, answer = null, sentence = null } = {}) {
         const mine = ++opening;
-        const changed = id !== open;
+        const before = open, changed = id !== open;
         let note = null;
         if (id) {
             try { note = await loadNote(id); }
@@ -112,19 +116,121 @@
         document.querySelector(".talk__title").textContent = id ? "Ask this folder something." : "Ask about any patient.";
         drawNote(note, answer, sentence);
         drawSuggestions(note);
-        if (changed && id) turnCover();
+        if (changed && started) fetchFolder(before);
+        if (answer) drawMarks(changed && started ? 330 : 0);
     }
 
-    function turnCover() {
-        if (calm.matches) return;
-        const cover = $("cover");
-        cover.getAnimations().forEach((animation) => animation.cancel());
+    // ---- Movement. It never holds anything up: the page is already in its
+    // new state, and any new action cuts the old movement short.
+    const drop = (...elements) => elements.forEach((element) => element.getAnimations().forEach((animation) => animation.cancel()));
+    const between = (from, to) => ({
+        x: from.left - to.left, y: from.top + from.height / 2 - to.top - to.height / 2, sx: from.width / to.width, sy: from.height / to.height,
+    });
+
+    // The closed folder slides out of the drawer and opens. The one that was
+    // on the desk goes back to its place.
+    function fetchFolder(before, arriving = false) {
+        const cover = $("cover"), away = $("put-away"), body = document.querySelector(".folder__body"), tab = document.querySelector(".folder__tab");
+        drop(cover, away, body, tab);
+        if (calm.matches || !cover.offsetParent) return;
+        const slot = (id) => document.querySelector(`[name="folder"][value="${id}"]`)?.parentElement.getBoundingClientRect();
+        const place = cover.getBoundingClientRect(), from = open && slot(open), back = before && slot(before);
+        const inSlot = (box) => {
+            const d = between(box, place);
+            return `perspective(2600px) translate3d(${d.x}px, ${d.y}px, 0) rotateZ(-2deg) scale(${d.sx}, ${d.sy})`;
+        };
+        if (back) away.animate([
+            { visibility: "visible", transform: "perspective(2600px) translate3d(0, 0, 0) rotateZ(0deg) scale(1, 1)" },
+            { visibility: "visible", transform: inSlot(back) },
+        ], { duration: 240, easing: "cubic-bezier(.5, 0, .8, .5)" });
+        if (!open) return;
+        const start = arriving ? "perspective(2600px) translate3d(0, 115%, 0) rotateZ(5deg) scale(1, 1)"
+            : from ? inSlot(from) : "perspective(2600px) translate3d(-40%, 0, 0) rotateZ(-2deg) scale(.6, .6)";
+        const travel = arriving ? 480 : 230, turn = arriving ? 420 : 260, wait = arriving ? 150 : back ? 60 : 0;
+        const total = wait + travel + turn, landed = (wait + travel) / total;
         cover.animate([
-            { visibility: "visible", transform: "perspective(1800px) rotateY(0deg)", opacity: 1 },
-            { visibility: "visible", transform: "perspective(1800px) rotateY(-70deg)", opacity: 1, offset: .75 },
-            { visibility: "visible", transform: "perspective(1800px) rotateY(-96deg)", opacity: 0 },
-        ], { duration: 380, easing: "cubic-bezier(.45, 0, .3, 1)" });
+            { visibility: "visible", transform: start, easing: OUT },
+            { visibility: "visible", transform: start, offset: wait / total, easing: OUT },
+            { visibility: "visible", transform: "perspective(2600px) translate3d(0, 0, 0) rotateZ(0deg) scale(1, 1) rotateY(0deg)", offset: landed, easing: "cubic-bezier(.45, 0, .4, 1)" },
+            { visibility: "visible", transform: "perspective(2600px) translate3d(0, 0, 0) rotateZ(0deg) scale(1, 1) rotateY(-102deg)" },
+        ], { duration: total });
+        [body, tab].forEach((part) => part.animate([{ opacity: 0 }, { opacity: 0, offset: landed - .02 }, { opacity: 1, offset: landed }, { opacity: 1 }], { duration: total }));
+        $("pencil").animate([{ opacity: 0 }, { opacity: 0, offset: landed }, { opacity: 1 }], { duration: total });
     }
+
+    // The note glides to its line, so where the line is now isn't where it will be.
+    let stillToScroll = 0;
+
+    // The yellow pencil draws along the marked words, then lies down again.
+    function drawMarks(delay = 0) {
+        const marks = [...document.querySelectorAll("#note mark[data-current]")], pencil = $("pencil");
+        drop(pencil);
+        if (calm.matches || !marks.length) return;
+        const shift = stillToScroll;
+        stillToScroll = 0;
+        if (Math.abs(shift) > 40) delay = Math.max(delay, 220);
+        const lines = [...marks[0].getClientRects()].map((line) => ({ left: line.left, right: line.right, width: line.width, height: line.height, top: line.top - shift, bottom: line.bottom - shift }));
+        const length = lines.reduce((sum, line) => sum + line.width, 0) || 1;
+        const stroke = clamp(length * .75, 280, 700), reach = 200;
+        marks.forEach((mark) => mark.animate([{ backgroundSize: "0 100%" }, { backgroundSize: "100% 100%" }], { duration: stroke, delay: delay + reach, easing: "linear", fill: "backwards" }));
+        const rest = pencil.getBoundingClientRect(), view = $("paper").getBoundingClientRect();
+        if (!rest.width || lines[0].top > view.bottom || lines[0].bottom < view.top) return;
+        // The picture's tip is at its left end, and it is held at an angle.
+        const total = reach + stroke + 260, hold = -52;
+        const at = (x, y) => `translate(${x - rest.left}px, ${y - rest.top - rest.height / 2}px) rotate(${hold}deg)`;
+        const frames = [{ transform: "none", transformOrigin: "2% 50%", easing: IN_OUT }];
+        let done = 0;
+        lines.forEach((line) => {
+            const y = line.top + line.height * .62;
+            frames.push({ transform: at(line.left, y), transformOrigin: "2% 50%", offset: (reach + done * stroke + .01) / total });
+            done += line.width / length;
+            frames.push({ transform: at(line.right, y), transformOrigin: "2% 50%", offset: (reach + done * stroke) / total });
+        });
+        frames.at(-1).easing = OUT;
+        frames.push({ transform: "none", transformOrigin: "2% 50%" });
+        pencil.animate(frames, { duration: total, delay }).id = "draw";
+    }
+
+    // The slip is rolled into the carrier and goes up the tube.
+    function sendSlip() {
+        const tube = $("tube"), carrier = $("carrier");
+        $("pane-ask").classList.add("is-waiting");
+        drop(carrier, ...tube.querySelectorAll("img"));
+        if (calm.matches || !wideDesk.matches) return;
+        const pane = $("pane-ask").getBoundingClientRect(), box = $("question").getBoundingClientRect(), mouth = tube.getBoundingClientRect();
+        const width = carrier.offsetWidth, height = carrier.offsetHeight;
+        const from = { x: box.left - pane.left + box.width / 2 - width / 2, y: box.top - pane.top + box.height / 2 - height / 2 };
+        const to = { x: mouth.left - pane.left + mouth.width / 2 - width / 2, y: mouth.bottom - pane.top - height / 2 - 14 };
+        carrier.animate(curve(from, { x: to.x, y: mix(from.y, to.y, .15) }, to, (x, y, p) => ({
+            visibility: "visible", opacity: p < .06 ? 0 : p > .96 ? 0 : 1,
+            transform: `translate(${x}px, ${y}px) rotate(${mix(0, -90, clamp(p * 1.3))}deg) scale(${p < .15 ? mix(.6, 1, p / .15) : mix(1, .7, (p - .15) / .85)})`,
+        })), { duration: 430, easing: "cubic-bezier(.4, 0, .5, 1)" });
+        tube.querySelector(".tube__glass img").animate([{ transform: "translateX(-9rem)" }, { transform: "none" }], { duration: 260, delay: 390, easing: OUT, fill: "backwards" });
+    }
+
+    // The reply comes down and unrolls.
+    function unroll(reply) {
+        $("pane-ask").classList.remove("is-waiting");
+        if (calm.matches) return;
+        const height = reply.offsetHeight, time = clamp(180 + height * .7, 260, 460);
+        const roll = make("div", "reply__roll");
+        reply.append(roll);
+        roll.animate([{ transform: `translateY(${18 - height}px)`, opacity: 1 }, { transform: "none", opacity: 1, offset: .9 }, { transform: "none", opacity: 0 }], { duration: time, easing: OUT }).finished.finally(() => roll.remove());
+        reply.animate([{ clipPath: `inset(-20px -20px ${height - 18}px -20px)` }, { clipPath: "inset(-20px -20px -30px -20px)" }], { duration: time, easing: OUT });
+    }
+
+    function ring() {
+        if (calm.matches) return;
+        document.querySelectorAll("#bell img").forEach((bell) => bell.animate(
+            [0, -11, 9, -7, 5, -3, 1.5, 0].map((r) => ({ transform: `rotate(${r}deg) scale(${1 + Math.abs(r) / 160})` })), { duration: 800, easing: "linear" }));
+    }
+
+    // The light on the desk shifts a little with the mouse.
+    $("desk").addEventListener("pointermove", (event) => {
+        if (event.pointerType !== "mouse" || calm.matches) return;
+        $("desk").style.setProperty("--x", (event.clientX / innerWidth * 2 - 1).toFixed(2));
+        $("desk").style.setProperty("--y", (event.clientY / innerHeight * 2 - 1).toFixed(2));
+    }, { passive: true });
 
     // ---- The note
     // text cut at the marks: positions are in the passage, offset is where the
@@ -135,7 +241,7 @@
         marks.filter((mark) => mark.chunk_idx === section.chunk_idx).sort((a, b) => a.start - b.start).forEach((mark) => {
             const start = Math.max(at, mark.start - section.offset), end = mark.end - section.offset;
             if (end <= start) return;
-            const line = make("mark", "is-new", section.text.slice(start, end));
+            const line = make("mark", null, section.text.slice(start, end));
             if (currentMarks.includes(mark)) line.dataset.current = "true";
             pieces.push(section.text.slice(at, start), line);
             at = end;
@@ -207,7 +313,9 @@
         const paper = $("paper"), part = target.closest(".part");
         const top = part.offsetTop - 16;
         const deep = target.getBoundingClientRect().bottom - part.getBoundingClientRect().top;
-        paper.scrollTop = deep > paper.clientHeight * .75 ? top + deep - paper.clientHeight * .5 : top;
+        const to = clamp(deep > paper.clientHeight * .75 ? top + deep - paper.clientHeight * .5 : top, 0, paper.scrollHeight - paper.clientHeight);
+        stillToScroll = to - paper.scrollTop;
+        paper.scrollTop = to;
     }
     // For a reply that isn't from the note: what was marked belongs to an older one.
     function clearMarks() {
@@ -344,13 +452,13 @@
         const text = make("p", "reply__text");
         if (answer.kind === "which") {
             const bell = make("img");
-            Object.assign(bell, { src: "/static/room/bell.webp", alt: "", width: 48, height: 45 });
+            Object.assign(bell, { src: "/static/room/bell-top.webp", alt: "", width: 48, height: 48 });
             const box = make("div", "which"), side = make("div", "reply__side");
             text.textContent = answer.text;
             side.append(text, chooser(answer, question));
             box.append(bell, side);
             reply.append(box);
-            if (!calm.matches) bell.animate([0, -12, 9, -7, 5, -3, 0].map((r) => ({ transform: `rotate(${r}deg)` })), { duration: 700 });
+            ring();
             return answer.text;
         }
         if (answer.kind === "label") {
@@ -420,6 +528,7 @@
         turn.append(slip, wait);
         $("turns").append(turn);
         toEnd(turn);
+        sendSlip();
         say("Reading the note.");
         const slow = setTimeout(() => { waitText.textContent = "Still working on it…"; say("Still working on it."); }, SLOW_AFTER);
 
@@ -445,6 +554,7 @@
             };
             heard = drawReply(reply, answer, question);
             wait.replaceWith(reply);
+            unroll(reply);
             // Bring its lines up beside it, unless another folder was opened meanwhile.
             if (answer.noteId && (open === askedIn || open === answer.noteId)) await showAnswer(answer, null, false);
             else if (!answer.noteId) clearMarks();
@@ -463,6 +573,7 @@
                 $("question").focus();
             }));
             wait.replaceWith(reply);
+            unroll(reply);
         } finally {
             clearTimeout(slow);
             if (waiting === mine) {
@@ -562,5 +673,10 @@
         $("folders").append(pick("", null, "Any folder"));
         const wanted = new URLSearchParams(location.search).has("folder") ? fromAddress() : [...folders.keys()][0];
         await openFolder(wanted).catch(() => {});
+        started = true;
+        // Sitting down, once a visit: the folder is laid in front of you.
+        let seated = true;
+        try { seated = sessionStorage.getItem("seated"); sessionStorage.setItem("seated", "1"); } catch { /* no storage, no entrance */ }
+        if (!seated && open) fetchFolder(null, true);
     })();
 })();

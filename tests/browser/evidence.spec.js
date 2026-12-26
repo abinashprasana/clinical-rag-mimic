@@ -14,8 +14,9 @@ test("results show their ranges and dates, and charts load when opened", async (
   }
 });
 
-for (const width of [320, 768, 1280]) {
-  test(`${width}px: accessible, wide tables scroll inside their box`, async ({ page }) => {
+for (const light of ["light", "dark"]) for (const width of [320, 768, 1280]) {
+  test(`${width}px ${light}: accessible, wide tables scroll inside their box`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: light, reducedMotion: "reduce" });
     await page.setViewportSize({ width, height: 800 });
     await page.goto("/evidence");
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);

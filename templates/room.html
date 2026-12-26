@@ -5,13 +5,15 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-    <meta name="color-scheme" content="light">
+    <meta name="color-scheme" content="light dark">
     <meta name="theme-color" content="#FBFBF6">
     <title>The records room | Clinical Evidence Assistant</title>
     <link rel="icon" href="{{ asset('favicon.svg') }}" type="image/svg+xml">
     <link rel="preload" href="{{ asset('fonts/AtkinsonHyperlegibleNext.woff2') }}" as="font" type="font/woff2" crossorigin>
+    <script src="{{ asset('js/light.js') }}"></script>
     <link rel="stylesheet" href="{{ asset('css/base.css') }}">
     <link rel="stylesheet" href="{{ asset('css/room.css') }}">
+    <script src="{{ asset('js/motion.js') }}" defer></script>
     <script src="{{ asset('js/room.js') }}" defer></script>
 </head>
 <body class="room" data-public="{{ 'true' if public_demo else 'false' }}">
@@ -19,6 +21,10 @@
 
 <header class="bar">
     <a class="bar__name" href="/">{{ mark_logo() }}<span>Clinical Evidence Assistant</span></a>
+    <div class="tools">
+        <button class="tool tool--lamp" type="button" data-lamp aria-pressed="false" aria-label="Evening light"><img src="{{ asset('room/lamp.webp') }}" width="345" height="265" alt=""></button>
+        <button class="tool tool--bell" id="bell" type="button" popovertarget="help" aria-label="How to ask"><img src="{{ asset('room/bell-top.webp') }}" width="199" height="201" alt=""></button>
+    </div>
     <nav aria-label="Main">
         <a href="/evidence">Test results</a>
         <button class="button button--small button--quiet" id="start-over" type="button">Start over</button>
@@ -27,11 +33,24 @@
 
 <noscript><p class="noscript">Asking questions here needs JavaScript. You can still <a href="/">see how it works</a> and <a href="/evidence">read the test results</a> without it.</p></noscript>
 
+<div class="help" id="help" popover aria-labelledby="help-title">
+    <h2 id="help-title">How to ask</h2>
+    <ul>
+        <li><b>With a folder open,</b> just ask. "What was the potassium?" goes to that patient.</li>
+        <li><b>With no folder open,</b> say who you mean: "the 81 year old with the hip fracture".</li>
+        <li><b>Ask one thing at a time.</b> Doses, dates, results and reasons work best.</li>
+        <li><b>Click any sentence</b> in an answer to see its line in the note.</li>
+        <li><b>The lamp</b> switches to evening light. How well this all works is on the <a href="/evidence">test results</a> page.</li>
+    </ul>
+    <button class="button" type="button" popovertarget="help" popovertargetaction="hide">Close</button>
+</div>
+
 <main class="desk" id="desk" data-view="ask">
+    <div class="desk__wood" aria-hidden="true"></div>
     <h1 class="sr-only">The records room</h1>
     <section class="rack" id="pane-folders" aria-labelledby="folders-title">
         <h2 id="folders-title">Folders</h2>
-        <div class="rack__list" id="folders" role="radiogroup" aria-labelledby="folders-title"></div>
+        <div class="drawer"><div class="rack__list" id="folders" role="radiogroup" aria-labelledby="folders-title"></div></div>
         <form class="rack__find" id="find" hidden>
             <label for="admission">Admission number</label>
             <input id="admission" name="admission" inputmode="numeric" autocomplete="off" maxlength="12" pattern="[0-9]+">
@@ -50,12 +69,15 @@
                 <p class="paper__hint" id="no-line" hidden></p>
                 <div id="note"></div>
                 <div class="empty" id="empty">
-                    <img src="{{ asset('room/bell.webp') }}" width="280" height="262" alt="">
+                    <img src="{{ asset('room/bell-top.webp') }}" width="199" height="201" alt="">
                     <p><b>No folder is open.</b> Pick one, or name the patient in your question by age, condition or admission number.</p>
                 </div>
             </div>
-            <div class="folder__cover" id="cover" aria-hidden="true"></div>
+            <img class="fastener" src="{{ asset('room/fastener.webp') }}" width="374" height="45" alt="">
         </div>
+        <img class="pencil" id="pencil" src="{{ asset('room/pencil.webp') }}" width="428" height="73" alt="">
+        <div class="folder__cover" id="cover" aria-hidden="true"></div>
+        <div class="folder__cover" id="put-away" aria-hidden="true"></div>
     </section>
 
     <section class="ask" id="pane-ask" aria-labelledby="ask-title">
@@ -67,6 +89,11 @@
             </div>
             <ol class="turns" id="turns"></ol>
         </div>
+        <div class="tube" id="tube" aria-hidden="true">
+            <img src="{{ asset('room/tube.webp') }}" width="129" height="455" alt="">
+            <div class="tube__glass"><img src="{{ asset('room/carrier.webp') }}" width="420" height="148" alt=""></div>
+        </div>
+        <img class="carrier" id="carrier" src="{{ asset('room/carrier.webp') }}" width="420" height="148" alt="" aria-hidden="true">
         <div class="composer">
             <div class="suggest" id="suggest" role="group" aria-label="Suggested questions" hidden></div>
             <form id="composer" novalidate>

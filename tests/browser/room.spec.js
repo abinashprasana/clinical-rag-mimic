@@ -218,14 +218,21 @@ test("reduced motion runs no animation, forced colours keep the choice visible",
   expect(await colour(".pick input:checked + span")).not.toBe(await colour(".pick input:not(:checked) + span"));
 });
 
-for (const [width, height] of [[320, 640], [390, 844], [768, 1024], [1024, 700], [1280, 720], [1440, 900]]) {
-  test(`${width}px: accessible, no sideways scroll, question box in reach`, async ({ page }) => {
-    await page.emulateMedia({ reducedMotion: "reduce" });
+for (const light of ["light", "dark"]) for (const [width, height] of [[320, 640], [390, 844], [768, 1024], [1024, 700], [1280, 720], [1440, 900], [1920, 1080]]) {
+  test(`${width}px ${light}: accessible, no sideways scroll, question box in reach`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce", colorScheme: light });
     await page.setViewportSize({ width, height });
     await enter(page);
     await ask(page, DOSE);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
     await expect(page.locator("#question")).toBeInViewport({ ratio: 1 });
+    // Nothing on the desk covers a title, a control or an answer.
+    const covered = await page.evaluate(() => [...document.querySelectorAll("#note-title, #send, #question, .reply__text, .tool, .jump a[aria-current]")].filter((e) => {
+      const box = e.getBoundingClientRect();
+      if (!box.width || box.bottom > innerHeight || box.top < 0) return false;
+      return [.1, .5, .9].some((x) => { const top = document.elementFromPoint(box.left + box.width * x, box.top + box.height / 2); return top && !e.contains(top) && !top.contains(e); });
+    }).map((e) => e.id || e.className));
+    expect(covered).toEqual([]);
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   });
 }
@@ -247,4 +254,60 @@ test("without JavaScript the page says what to do", async ({ browser }) => {
   await expect(page.locator(".noscript")).toContainText("needs JavaScript");
   await expect(page.locator('.noscript a[href="/evidence"]')).toBeVisible();
   await context.close();
+});
+
+test("the lamp switches the light, on every page, and is remembered", async ({ page }) => {
+  await enter(page);
+  const lamp = page.getByRole("button", { name: "Evening light" });
+  await expect(lamp).toHaveAttribute("aria-pressed", "false");
+  await lamp.click();
+  await expect(lamp).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("html")).toHaveAttribute("data-light", "evening");
+  await page.goto("/evidence");
+  await expect(page.locator("html")).toHaveAttribute("data-light", "evening");
+  await page.getByRole("button", { name: "Evening light" }).click();
+  await enter(page);
+  await expect(page.locator("html")).not.toHaveAttribute("data-light", "evening");
+});
+
+test("until the lamp is used the light follows the device", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  await enter(page);
+  await expect(page.locator("html")).toHaveAttribute("data-light", "evening");
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect(page.locator("html")).not.toHaveAttribute("data-light", "evening");
+});
+
+test("the bell opens the card on how to ask, and Escape closes it", async ({ page }) => {
+  await enter(page);
+  await page.getByRole("button", { name: "How to ask" }).click();
+  await expect(page.locator("#help")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#help")).toBeHidden();
+});
+
+test("the pencil goes to the line it marks", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await enter(page);
+  await page.waitForTimeout(1300);
+  await page.locator("#question").fill("How much weight did they lose?");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => page.evaluate(() => {
+    const mark = document.querySelector("#note mark"), pencil = document.getElementById("pencil").getBoundingClientRect();
+    if (!mark) return "no mark";
+    const line = mark.getBoundingClientRect();
+    return pencil.left < line.right && pencil.right > line.left && pencil.top < line.bottom && pencil.bottom > line.top - 60 ? "on the line" : "elsewhere";
+  }), { intervals: [40] }).toBe("on the line");
+});
+
+test("the folder is laid down once a visit, and asking never waits for it", async ({ page }) => {
+  await page.goto(`/room?folder=${HEART}`);
+  const moving = () => page.evaluate(() => document.getElementById("cover").getAnimations().length);
+  await expect.poll(moving, { intervals: [20] }).toBe(1);
+  await page.locator("#question").fill(DOSE);
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".reply")).toContainText("furosemide 60 mg", { timeout: 1500 });
+  await enter(page);
+  await page.waitForTimeout(60);
+  expect(await moving()).toBe(0);
 });

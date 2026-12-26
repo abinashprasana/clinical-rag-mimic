@@ -7,10 +7,11 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-    <meta name="color-scheme" content="light">
+    <meta name="color-scheme" content="light dark">
     <meta name="theme-color" content="#FBFBF6">
     <title>Test results | Clinical Evidence Assistant</title>
     <link rel="icon" href="{{ asset('favicon.svg') }}" type="image/svg+xml">
+    <script src="{{ asset('js/light.js') }}"></script>
     <link rel="stylesheet" href="{{ asset('css/base.css') }}">
     <link rel="stylesheet" href="{{ asset('css/evidence.css') }}">
 </head>
@@ -23,6 +24,8 @@
         <a class="button button--small" href="/room">Open the records room</a>
     </nav>
 </header>
+
+<div class="ledge"><div class="wrap"><button class="ledge__lamp" type="button" data-lamp aria-pressed="false" aria-label="Evening light"><img src="{{ asset('room/lamp.webp') }}" width="345" height="265" alt=""></button></div></div>
 
 <main id="main" tabindex="-1" class="wrap page">
     <header class="page__head">
