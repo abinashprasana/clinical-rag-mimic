@@ -43,6 +43,7 @@
                 <img class="scene__room" src="{{ asset('room/room.webp') }}" width="2200" height="1242" alt="" fetchpriority="high">
             </picture>
             <span class="scene__light"></span>
+            <span class="scene__glint"></span>
             <img class="scene__desk" src="{{ asset('room/desk.webp') }}" width="1068" height="555" alt="" loading="lazy">
         </div>
     </div>
@@ -284,7 +285,9 @@
         <div class="scene__world" aria-hidden="true">
             <img class="scene__room" src="{{ asset('room/room.webp') }}" width="2200" height="1242" alt="" loading="lazy">
             <img class="scene__desk" src="{{ asset('room/desk.webp') }}" width="1068" height="555" alt="" loading="lazy">
+            <span class="scene__shade"></span>
             <img class="scene__room scene__dusk" src="{{ asset('room/dusk.webp') }}" width="2000" height="1129" alt="" loading="lazy">
+            <img class="scene__room scene__lamp" src="{{ asset('room/dusk.webp') }}" width="2000" height="1129" alt="" loading="lazy">
         </div>
         <div class="close__copy">
             <h2 id="close-title">The desk is open late</h2>

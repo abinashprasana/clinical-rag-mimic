@@ -25,10 +25,15 @@
     --body: "Atkinson", system-ui, sans-serif;
     --type: "Courier Prime", "Courier New", monospace;
     --out: cubic-bezier(.16, 1, .3, 1);
+    --settle: cubic-bezier(.2, 1.1, .4, 1);   /* a spring, below, where linear() exists */
     --in-out: cubic-bezier(.65, 0, .35, 1);
     --bar: 4rem;
     --gutter: clamp(1.25rem, 4vw, 3.5rem);
     --edge: max(var(--gutter), calc((100vw - 84rem) / 2 + var(--gutter)));   /* where .wrap content starts */
+}
+
+@supports (transition-timing-function: linear(0, 1)) {
+    :root { --settle: linear(0, 0.055, 0.179, 0.331, 0.482, 0.618, 0.732, 0.822, 0.89, 0.939, 0.972, 0.994, 1.006, 1.013, 1.015, 1.015, 1.013, 1.011, 1.009, 1.007, 1.005, 1.003, 1.002, 1.001, 1); }
 }
 
 *, *::before, *::after { box-sizing: border-box; }

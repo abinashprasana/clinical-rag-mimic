@@ -46,13 +46,54 @@ test("reduced motion shows the finished page and runs no animation", async ({ pa
 test("the question travels as you scroll and stops at each card", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/");
-  const centred = (share) => page.evaluate(async (share) => {
+  const centred = (share) => page.evaluate((share) => {
     const follow = document.querySelector(".follow");
     scrollTo(0, follow.offsetTop + share * (follow.offsetHeight - innerHeight));
-    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
     return [...document.querySelectorAll(".stop")].findIndex((stop) => Math.abs(stop.getBoundingClientRect().left + stop.offsetWidth / 2 - innerWidth / 2) < 4);
   }, share);
-  for (const [share, stop] of [[0, 0], [.25, 1], [.5, 2], [.75, 3], [1, 4]]) expect(await centred(share)).toBe(stop);
+  for (const [share, stop] of [[0, 0], [.25, 1], [.5, 2], [.75, 3], [1, 4]]) await expect.poll(() => centred(share)).toBe(stop);
+  // The cards hang still again, exactly level.
+  await expect.poll(() => page.locator(".follow").evaluate((e) => e.style.getPropertyValue("--swing"))).toBe("0.000deg");
+});
+
+test("a mouse wheel notch glides instead of jumping", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/");
+  await page.evaluate(() => { const f = document.querySelector(".follow"); scrollTo(0, f.offsetTop + .06 * (f.offsetHeight - innerHeight)); });
+  await page.waitForTimeout(900);
+  const path = await page.evaluate(async () => {
+    const follow = document.querySelector(".follow"), seen = [];
+    scrollBy(0, 300);
+    for (let i = 0; i < 60; i++) { await new Promise(requestAnimationFrame); seen.push(parseFloat(follow.style.getPropertyValue("--w"))); }
+    return seen;
+  });
+  const total = Math.abs(path.at(-1) - path[0]);
+  const biggest = Math.max(...path.slice(1).map((w, i) => Math.abs(w - path[i])));
+  expect(total).toBeGreaterThan(50);
+  expect(biggest).toBeLessThan(total * .35);
+});
+
+test("the medication sheet comes out under the chosen folder", async ({ page }) => {
+  await calm(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  const lean = async (value) => {
+    await page.locator(`[name="folder"][value="${value}"]`).check({ force: true });
+    const box = await page.locator(`[data-out="${value}"]`).boundingBox();
+    return box.x + box.width / 2 - 720;
+  };
+  expect(await lean(29000001)).toBeLessThan(-150);
+  expect(await lean(29000010)).toBeGreaterThan(150);
+});
+
+test("dusk falls before the lamp and the invitation appear", async ({ page }) => {
+  await page.goto("/");
+  const to = (share) => page.evaluate((share) => { const e = document.querySelector(".close"); scrollTo(0, e.offsetTop + share * (e.offsetHeight - innerHeight)); }, share);
+  await to(.45);
+  await expect(page.locator(".scene__lamp")).toHaveCSS("opacity", "0");
+  await to(1);
+  await expect(page.locator(".scene__lamp")).toHaveCSS("opacity", "1");
+  await expect(page.locator(".close h2")).toHaveCSS("opacity", "1");
 });
 
 test("results switch between versions and any card can be read by keyboard", async ({ page }) => {

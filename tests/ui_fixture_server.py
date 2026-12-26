@@ -15,6 +15,7 @@ app = Flask(
     static_url_path='/static',
 )
 app.secret_key = 'ui-fixture-only'
+app.config['TEMPLATES_AUTO_RELOAD'] = True
 
 
 @app.after_request
