@@ -143,6 +143,19 @@ for (const [width, height] of [[320, 640], [390, 844], [768, 1024], [1024, 768],
   });
 }
 
+test("the opening note still fits where letters are drawn slightly wider", async ({ page }) => {
+  await calm(page);
+  for (const [width, height] of [[900, 700], [1024, 768], [1100, 800], [1280, 720], [1366, 650]]) {
+    await page.setViewportSize({ width, height });
+    await page.goto("/");
+    for (const value of [1, 2, 3]) {
+      await page.locator(`[name="hero"][value="${value}"]`).check({ force: true });
+      const over = await page.locator(`[data-folder="${value}"] .sheet`).evaluate((e) => { e.style.letterSpacing = ".25px"; return e.scrollHeight - e.clientHeight; });
+      expect(over, `${width}px, folder ${value}`).toBeLessThanOrEqual(2);
+    }
+  }
+});
+
 test("200 percent text still fits", async ({ page }) => {
   await calm(page);
   await page.setViewportSize({ width: 390, height: 844 });
