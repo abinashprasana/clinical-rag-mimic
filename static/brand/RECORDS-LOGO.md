@@ -9,6 +9,7 @@ shapes there and run it again.
 | `records-logo.svg`, `records-logo-on-dark.svg` | Mark and name |
 | `records-mark.svg`, `records-mark-on-dark.svg` | Mark alone, 16 px and up |
 | `records-mark-one-colour.svg` | Stamps and single-ink printing |
+| `records-mark-motion.svg`, `records-mark-motion-on-dark.svg` | The mark alone, moving. Used at the top of the README |
 | `records-logo-motion.svg` | Plays once, 1.6 seconds, ends on the still logo |
 | `../favicon.svg` | Browser tabs, redrawn for 16 px |
 

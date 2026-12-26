@@ -46,6 +46,11 @@ def mark(folder, line):
     return f'<path fill="{folder}" d="{FOLDER}"/><path fill="{line}" d="{LINE}"/>'
 
 
+def moving_mark(folder):
+    return (f'<path fill="{folder}" d="{FOLDER}"/><path class="lid" opacity="0" fill="{folder}" d="{LID}"/>'
+            f'<path class="line" fill="{YELLOW}" d="{LINE}"/>')
+
+
 # Without its styles, which a strict site policy blocks, this is the still logo.
 MOTION = '''<style>
 .lid{transform-origin:7px 0;animation:lid .55s .35s cubic-bezier(.65,0,.35,1) backwards}
@@ -67,8 +72,9 @@ def main():
         'records-mark-one-colour.svg': svg(32, mark(INK, INK)),
         'records-logo.svg': svg(width, mark(DEEP, YELLOW) + f'<path fill="{INK}" d="{name}"/>'),
         'records-logo-on-dark.svg': svg(width, mark(PAPER, YELLOW) + f'<path fill="{PAPER}" d="{name}"/>'),
-        'records-logo-motion.svg': svg(width, f'<path fill="{DEEP}" d="{FOLDER}"/><path class="lid" opacity="0" fill="{DEEP}" d="{LID}"/>'
-                                       f'<path class="line" fill="{YELLOW}" d="{LINE}"/><path class="name" fill="{INK}" d="{name}"/>', extra=MOTION),
+        'records-logo-motion.svg': svg(width, moving_mark(DEEP) + f'<path class="name" fill="{INK}" d="{name}"/>', extra=MOTION),
+        'records-mark-motion.svg': svg(32, moving_mark(DEEP), extra=MOTION),
+        'records-mark-motion-on-dark.svg': svg(32, moving_mark(PAPER), extra=MOTION),
         '../favicon.svg': svg(32, f'<rect width="32" height="32" rx="6" fill="{DEEP}"/><path fill="{PAPER}" d="{ICON}"/>'
                               f'<path fill="{YELLOW}" d="{ICON_LINE}"/>'),
     }

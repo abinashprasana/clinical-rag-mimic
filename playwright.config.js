@@ -11,7 +11,6 @@ const pythonCommand = process.env.PLAYWRIGHT_PYTHON
 module.exports = defineConfig({
   testDir: "./tests/browser",
   outputDir: "./outputs/playwright",
-  snapshotPathTemplate: "{testDir}/__screenshots__/{arg}{ext}",
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 2 : 0,
@@ -27,7 +26,12 @@ module.exports = defineConfig({
     reuseExistingServer: !process.env.CI,
     timeout: 120000,
   },
+  // BROWSERS=all adds Firefox and WebKit (Safari's engine).
   projects: [
     { name: "chromium", use: { ...devices["Desktop Chrome"] } },
+    ...(process.env.BROWSERS === "all" ? [
+      { name: "firefox", use: { ...devices["Desktop Firefox"] } },
+      { name: "webkit", use: { ...devices["Desktop Safari"] } },
+    ] : []),
   ],
 });

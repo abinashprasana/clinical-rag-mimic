@@ -68,9 +68,10 @@ test("a mouse wheel notch glides instead of jumping", async ({ page }) => {
     return seen;
   });
   const total = Math.abs(path.at(-1) - path[0]);
-  const biggest = Math.max(...path.slice(1).map((w, i) => Math.abs(w - path[i])));
   expect(total).toBeGreaterThan(50);
-  expect(biggest).toBeLessThan(total * .35);
+  // On its way it is seen at several places, however fast frames are drawn.
+  const between = new Set(path.filter((w) => Math.abs(w - path[0]) > total * .03 && Math.abs(w - path.at(-1)) > total * .03));
+  expect(between.size).toBeGreaterThanOrEqual(3);
 });
 
 test("the medication sheet comes out under the chosen folder", async ({ page }) => {

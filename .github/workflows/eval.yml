@@ -1,10 +1,12 @@
 name: Checks
 
-# Runs on pull requests against the fabricated demo corpus only. No secrets
+# Runs on pull requests and on main, against the fabricated demo corpus only. No secrets
 # are used and GEMINI_API_KEY is forced empty, so nothing calls Gemini; the
 # only downloads are packages, a test browser and the embedding model.
 on:
   pull_request:
+  push:
+    branches: [main]
 
 permissions:
   contents: read
