@@ -125,7 +125,7 @@
 .results__head p:not(.score) { max-width: 34rem; }
 .switch { display: flex; background: var(--paper); padding: .25rem; border-radius: 4px; }
 .switch label { position: relative; }
-.switch span { display: grid; place-items: center; min-height: 2.75rem; padding: .3rem 1rem; border-radius: 3px; }
+.switch span { height: 100%; text-align: center; line-height: 1.25; display: grid; place-items: center; min-height: 2.75rem; padding: .3rem 1rem; border-radius: 3px; }
 .switch input:checked + span { background: var(--deep); color: var(--paper); }
 .score { min-width: 10.5rem; font-size: 1.125rem; }
 .score b { font: 400 clamp(4.5rem, 8vw, 7rem)/.8 var(--display); }
