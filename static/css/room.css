@@ -74,6 +74,7 @@ button { font: inherit; cursor: pointer; border: 0; }
 /* A small stack of sheets: the note is the top one. */
 .paper { grid-row: 2; position: relative; min-height: 0; overflow-y: auto; background: var(--paper); padding: 2.5rem clamp(1.25rem, 3vw, 2.75rem) 4rem; box-shadow: 0 1px 3px rgb(60 35 10 / .4), 4px 4px 0 -1px var(--plaster), 4px 4px 3px rgb(60 35 10 / .35), 8px 8px 0 -2px var(--paper), 8px 8px 4px rgb(60 35 10 / .35); }
 .fastener { position: absolute; left: calc(50% + .5rem); top: 7.875rem; width: 8.5rem; translate: -50% 0; filter: var(--art) drop-shadow(0 2px 2px rgb(40 20 5 / .45)); pointer-events: none; }
+.folder__body:has(#jump[hidden]) .fastener { top: 5.25rem; }
 .paper:focus-visible, .talk:focus-visible { outline-offset: -4px; box-shadow: none; outline-color: var(--deep); }
 .part { max-width: 44rem; margin: 0 auto 1.625rem; padding: .25rem .5rem; border-left: 4px solid transparent; }
 .part h3 { font-size: 1.125rem; margin-bottom: .25rem; }
@@ -121,7 +122,7 @@ button { font: inherit; cursor: pointer; border: 0; }
 .reply summary { cursor: pointer; width: fit-content; padding-block: .15rem; }
 .reply details p { margin-top: .4rem; }
 .quote { position: relative; margin: .25rem 0 0; background: var(--plaster); padding: .75rem .95rem .875rem; }
-.quote::before { content: ""; position: absolute; right: 1rem; top: -.625rem; width: 15px; height: 52px; background: url("../room/clip.webp") center / contain no-repeat; }
+.quote::before { content: ""; position: absolute; right: 1rem; top: -1rem; width: 11px; height: 39px; background: url("../room/clip.webp") center / contain no-repeat; }
 .which { display: grid; grid-template-columns: 3rem 1fr; gap: .875rem; align-items: start; }
 .which img { width: 3rem; }
 .reply__side { display: grid; gap: .75rem; }
@@ -204,6 +205,21 @@ button { font: inherit; cursor: pointer; border: 0; }
     .folder__tab { top: 3rem; }
     .folder__cover { top: 2.75rem; }
 }
+/* A small laptop: everything in the drawer stays in sight, and the replies get
+   the room the pad can spare. */
+@media (min-width: 1181px) and (max-height: 760px) {
+    .rack { padding-block: .625rem; }
+    .rack__list { gap: .125rem; padding-block: .125rem; }
+    .pick span { padding-block: .3rem .25rem; font-size: .9375rem; line-height: 1.12; }
+    .pick b { font-size: 1.1875rem; }
+    .rack__small { margin-top: .5rem; padding-block: .375rem; font-size: .875rem; line-height: 1.25; }
+    .suggest { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding: 3px; }
+    .suggest button { max-width: 88%; min-height: 2.375rem; padding-block: .25rem; }
+    .composer { padding-block: 1rem .875rem; gap: .4rem; margin-bottom: .75rem; }
+    .composer textarea { min-height: 2.875rem; padding-block: .6rem; }
+    .composer .button { min-height: 2.875rem; }
+    .composer__small { font-size: .875rem; line-height: 1.25; }
+}
 /* ---------- Tablet: the folders lie in a row ---------- */
 @media (max-width: 1180px) {
     .desk { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) minmax(20rem, 24rem); }
@@ -267,10 +283,22 @@ button { font: inherit; cursor: pointer; border: 0; }
     .bar__name span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 @media (max-width: 400px) { .room .bar nav a:not(.button) { display: none; } }
-/* Short or heavily zoomed windows: let the page itself scroll. */
+/* A small phone: once the talk has started, the replies come first. */
+@media (max-width: 759px) and (max-height: 640px) {
+    .ask:has(#first[hidden]) :is(.suggest, .composer__small) { display: none; }
+}
+/* A phone on its side, or a heavily zoomed window: the page scrolls, and the
+   question box stays beside the note. */
 @media (max-height: 520px) {
-    .room { height: auto; }
-    .desk > section, .paper, .talk { max-height: none; overflow: visible; height: auto; }
+    .room { height: auto; min-height: 100dvh; }
+    .desk__wood::before { background-size: 60rem auto; }
+    .rack, .folder, .paper { max-height: none; overflow: visible; height: auto; }
+    .desk .ask { position: sticky; top: 0; height: 100dvh; align-self: start; }
+    .talk { padding-block: .5rem; }
+    .suggest { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding: 3px; }
+    .suggest button { max-width: 88%; }
+    .composer { padding-block: .75rem .625rem; margin-bottom: .5rem; }
+    .ask:has(#first[hidden]) :is(.suggest, .composer__small) { display: none; }
 }
 @media (forced-colors: active) {
     .pick span, .choice, .suggest button, .quote, .turn__q, .reply, .folder__body, .composer, .views button { border: 1px solid; }

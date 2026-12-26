@@ -58,7 +58,7 @@
             else tab.removeAttribute("aria-current");
         });
     }
-    document.querySelectorAll(".views button").forEach((tab) => tab.addEventListener("click", () => show(tab.dataset.to)));
+    document.querySelectorAll(".views button").forEach((tab) => tab.addEventListener("click", () => { show(tab.dataset.to); if (tab.dataset.to === "note") findLine(); }));
 
     // ---- Folders
     function pick(id, age, label) {
@@ -73,7 +73,7 @@
         row.append(input, face);
         input.addEventListener("change", () => {
             shown = null;
-            openFolder(id || null, { record: true });
+            openFolder(id || null, { record: true }).catch(() => {});
         });
         // On a phone, a tap means "take me to it". Arrow keys only choose.
         row.addEventListener("click", (event) => { if (event.detail && phone.matches) show(id ? "note" : "ask"); });
@@ -97,7 +97,18 @@
         if (id) {
             try { note = await loadNote(id); }
             catch (error) {
-                if (mine === opening) say("That folder couldn't be opened.");
+                if (mine === opening) {
+                    // The drawer must never point at a patient whose note isn't the one on the desk.
+                    const still = document.querySelector(`[name="folder"][value="${open || ""}"]`);
+                    if (still) still.checked = true;
+                    const words = real ? "That folder couldn't be opened." : `The ${who(id)} folder couldn't be opened. Try it again.`;
+                    if (!real) {
+                        $("no-line").textContent = words;
+                        $("no-line").hidden = false;
+                        $("paper").scrollTop = 0;
+                    }
+                    say(words);
+                }
                 throw error;
             }
             if (mine !== opening) return;
@@ -281,7 +292,7 @@
             link.href = `#part-${i}`;
             link.addEventListener("click", (event) => {
                 event.preventDefault();
-                part.scrollIntoView({ block: "start" });
+                bringUp(heading);
             });
             jump.append(link);
         });
@@ -294,7 +305,8 @@
                 hint.hidden = false;
             }
         }
-        const target = body.querySelector("mark[data-current]") || body.querySelector(".is-passage");
+        const target = markedLine();
+        if (!target) onLine = null;
         if (target) bringUp(target);
         else if (top === 0) $("paper").scrollTo({ top: 0, behavior: "instant" });
         followSections();
@@ -311,12 +323,27 @@
     // The section's heading at the top, unless its line would then be out of sight.
     function bringUp(target) {
         const paper = $("paper"), part = target.closest(".part");
+        if (!paper.clientHeight) return;
+        onLine = part;
+        // In a very short window the page scrolls and the paper doesn't.
+        if (getComputedStyle(paper).overflowY === "visible") {
+            if (!phone.matches || $("desk").dataset.view === "note") target.scrollIntoView({ block: "center" });
+            return;
+        }
         const top = part.offsetTop - 16;
         const deep = target.getBoundingClientRect().bottom - part.getBoundingClientRect().top;
         const to = clamp(deep > paper.clientHeight * .75 ? top + deep - paper.clientHeight * .5 : top, 0, paper.scrollHeight - paper.clientHeight);
         stillToScroll = to - paper.scrollTop;
         paper.scrollTop = to;
     }
+    const markedLine = () => document.querySelector("#note mark[data-current]") || document.querySelector("#note .is-passage");
+    function findLine() {
+        const line = shown && markedLine();
+        if (line) bringUp(line);
+    }
+    let resized = 0;
+    addEventListener("resize", () => { clearTimeout(resized); resized = setTimeout(findLine, 150); });
+
     // For a reply that isn't from the note: what was marked belongs to an older one.
     function clearMarks() {
         shown = null;
@@ -327,13 +354,14 @@
         document.querySelectorAll(".said[aria-current]").forEach((link) => link.removeAttribute("aria-current"));
     }
 
-    let sectionWatch = null;
+    let sectionWatch = null, onLine = null;
+    ["wheel", "touchmove", "keydown", "pointerdown"].forEach((kind) => $("paper").addEventListener(kind, () => { onLine = null; }, { passive: true }));
     function followSections() {
         sectionWatch?.disconnect();
         const links = [...$("jump").children], seen = new Set();
         sectionWatch = new IntersectionObserver((entries) => {
             entries.forEach((entry) => seen[entry.isIntersecting ? "add" : "delete"](entry.target.id));
-            const first = links.findIndex((_, i) => seen.has(`part-${i}`));
+            const first = links.findIndex((_, i) => onLine?.isConnected ? onLine.id === `part-${i}` : seen.has(`part-${i}`));
             links.forEach((link, i) => {
                 if (i === first) link.setAttribute("aria-current", "true");
                 else link.removeAttribute("aria-current");
@@ -380,8 +408,7 @@
         try { await openFolder(answer.noteId, { record: true, answer, sentence }); } catch { return; }
         if (move && phone.matches) {
             show("note");
-            const target = document.querySelector("#note mark[data-current]") || document.querySelector("#note .is-passage");
-            if (target) bringUp(target);
+            findLine();
         }
         if (move) say("The line is highlighted in the note.");
     }
@@ -448,17 +475,17 @@
     }
 
     // Fills one reply and returns the sentence a screen reader should hear.
-    function drawReply(reply, answer, question) {
+    function drawReply(reply, answer, question, quietly = false) {
         const text = make("p", "reply__text");
         if (answer.kind === "which") {
             const bell = make("img");
-            Object.assign(bell, { src: "/static/room/bell-top.webp", alt: "", width: 48, height: 48 });
+            Object.assign(bell, { src: "/static/room/bell.webp", alt: "", width: 48, height: 45 });
             const box = make("div", "which"), side = make("div", "reply__side");
             text.textContent = answer.text;
             side.append(text, chooser(answer, question));
             box.append(bell, side);
             reply.append(box);
-            ring();
+            if (!quietly) ring();
             return answer.text;
         }
         if (answer.kind === "label") {
@@ -503,6 +530,42 @@
         stopped: ["Stopped.", ""],
     };
 
+    const toAnswer = (data, askedIn, element) => ({
+        kind: data.kind, text: data.answer || "", evidence: data.evidence || [], quoted: data.quoted || [], choices: data.choices || [],
+        citations: data.citations || [], label: data.fda_result, degraded: data.degraded, noteId: data.note_id && String(data.note_id),
+        askedIn, element, links: [],
+    });
+    function makeSlip(question, folder) {
+        const slip = make("p", "turn__q");
+        if (folder) slip.append(make("small", null, who(folder)));
+        slip.append(question);
+        return slip;
+    }
+
+    // The talk is kept for this tab, so a look at the test results doesn't
+    // lose it. Never with real notes: nothing from them is stored.
+    let talked = [];
+    function keep(question, askedIn, data) {
+        if (real) return;
+        talked = [...talked, { question, askedIn, data }].slice(-30);
+        try { sessionStorage.setItem("talk", JSON.stringify({ thread, talked })); } catch { /* no storage: it just isn't kept */ }
+    }
+    function bringBack() {
+        let saved = null;
+        try { saved = JSON.parse(sessionStorage.getItem("talk")); } catch { /* nothing usable */ }
+        if (!saved?.talked?.length) return;
+        ({ thread, talked } = saved);
+        talked.forEach(({ question, askedIn, data }) => {
+            const turn = make("li", "turn"), reply = make("div", "reply");
+            drawReply(reply, toAnswer(data, askedIn, reply), question, true);
+            turn.append(makeSlip(question, askedIn || (data.note_id && String(data.note_id))), reply);
+            $("turns").append(turn);
+            if (askedIn) asked.add(`${askedIn} ${question}`);
+        });
+        $("first").hidden = true;
+        $("talk").scrollTop = $("talk").scrollHeight;
+    }
+
     async function ask(raw, { confirmed = false } = {}) {
         const question = raw.trim();
         if (!question || waiting) return;
@@ -515,9 +578,7 @@
         drawSuggestions(notes.get(askedIn));
 
         const turn = make("li", "turn");
-        const slip = make("p", "turn__q");
-        if (askedIn) slip.append(make("small", null, who(askedIn)));
-        slip.append(question);
+        const slip = makeSlip(question, askedIn);
         const wait = make("div", "wait");
         const tube = make("div", "wait__tube"), capsule = make("img");
         Object.assign(capsule, { src: "/static/room/carrier.webp", alt: "" });
@@ -547,11 +608,8 @@
                 throw Object.assign(new Error(), { words: ["That's a lot of questions at once.", `Try again in ${minutes === 1 ? "a minute" : `${minutes} minutes`}.`] });
             }
             if (!response.ok || !data) throw Object.assign(new Error(), { kind: "failed" });
-            const answer = {
-                kind: data.kind, text: data.answer || "", evidence: data.evidence || [], quoted: data.quoted || [], choices: data.choices || [],
-                citations: data.citations || [], label: data.fda_result, degraded: data.degraded, noteId: data.note_id && String(data.note_id),
-                askedIn, element: reply, links: [],
-            };
+            const answer = toAnswer(data, askedIn, reply);
+            keep(question, askedIn, data);
             heard = drawReply(reply, answer, question);
             wait.replaceWith(reply);
             unroll(reply);
@@ -621,6 +679,8 @@
         waiting?.abort();
         thread = newThread();
         asked = new Set();
+        talked = [];
+        try { sessionStorage.removeItem("talk"); } catch { /* nothing was kept */ }
         $("turns").replaceChildren();
         $("first").hidden = false;
         shown = null;
@@ -661,6 +721,7 @@
             listed.folders.forEach((folder) => folders.set(folder.note_id, folder));
         } catch {
             $("folders").append(make("p", "rack__small", "The folders didn't load. Reload the page to try again."));
+            await openFolder(null);
             return;
         }
         if (real) {
@@ -671,6 +732,7 @@
         $("made-up").hidden = false;
         folders.forEach((folder) => $("folders").append(pick(folder.note_id, folder.age, folder.label)));
         $("folders").append(pick("", null, "Any folder"));
+        bringBack();
         const wanted = new URLSearchParams(location.search).has("folder") ? fromAddress() : [...folders.keys()][0];
         await openFolder(wanted).catch(() => {});
         started = true;

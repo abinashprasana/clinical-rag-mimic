@@ -104,7 +104,7 @@
     <fieldset class="rack__row">
         <legend class="sr-only">Whose folder?</legend>
         {% for f in folders %}
-        <label class="tab"><input type="radio" name="folder" value="{{ f.note_id }}"{% if loop.index == 5 %} checked{% endif %}><span class="tab__card"><span><b>{{ f.age }}</b> {{ f.label }}</span></span></label>
+        <label class="tab"><input type="radio" name="folder" value="{{ f.note_id }}"{% if loop.index == 5 %} checked{% endif %}><span class="tab__card"><span><b>{{ f.age }}</b> {{ f.label | replace('flare-up', '<i>flare-up</i>' | safe) }}</span></span></label>
         {% endfor %}
     </fieldset>
     <div class="wrap rack__out" aria-live="polite">

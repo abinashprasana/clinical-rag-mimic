@@ -177,3 +177,18 @@ test("logo files are safe, self-contained images", async ({ request }) => {
     expect(source).toContain('aria-label="Clinical Evidence Assistant"');
   }
 });
+
+for (const [width, height] of [[1366, 650], [1024, 768], [1280, 720], [2560, 1300]]) {
+  test(`${width}x${height}: the opening fits, and the folder covers no words`, async ({ page }) => {
+    await calm(page);
+    await page.setViewportSize({ width, height });
+    await page.goto("/");
+    await expect(page.locator(".hero .small")).toBeInViewport({ ratio: 1 });
+    const overlap = await page.evaluate(() => {
+      const cover = document.querySelector(".folder__inside").getBoundingClientRect();
+      return Math.max(...[...document.querySelectorAll(".hero__copy h1 span, .slip span, .lead")].map((e) => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect().right; })) - cover.left;
+    });
+    expect(overlap).toBeLessThanOrEqual(0);
+    expect(await page.evaluate(() => document.querySelector(".scene__world").getBoundingClientRect().top - document.querySelector(".hero").getBoundingClientRect().top)).toBeLessThanOrEqual(0.5);
+  });
+}

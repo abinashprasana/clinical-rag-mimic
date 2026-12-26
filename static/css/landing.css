@@ -1,5 +1,7 @@
 /* ---------- The room, shared by the first and last sections ---------- */
-.scene { position: absolute; inset: 0; overflow: hidden; background: #d9dedd; }
+.scene { position: absolute; inset: 0; overflow: hidden; background: #d9dedd; container-type: size; }
+/* The room covers its section however tall the words make it. */
+.scene > .scene__world { width: max(100cqw, 100cqh * 1.7708); }
 .scene__world { position: absolute; left: 50%; bottom: 0; width: max(100%, calc(var(--stage) * 1.7708)); aspect-ratio: 2720 / 1536; translate: -50% 0; }
 .scene__world > *, .scene__world picture { position: absolute; }
 .scene__world picture { inset: 0; }
@@ -11,7 +13,7 @@
 .scene__glint { left: 92.7%; top: 38%; width: 1.5%; height: 3%; opacity: 0; background: radial-gradient(closest-side, rgb(255 246 205 / .95), transparent); }
 
 /* ---------- 1. Hero ---------- */
-.hero { --stage: max(41rem, calc(100svh - var(--bar))); position: relative; min-height: var(--stage); isolation: isolate; overflow: clip; }
+.hero { --stage: max(37rem, calc(100svh - var(--bar))); position: relative; min-height: var(--stage); isolation: isolate; overflow: clip; }
 .hero__copy { position: relative; z-index: 2; width: 52%; min-height: var(--stage); padding: clamp(1.75rem, 5.5vh, 4rem) 0 2rem var(--edge); display: flex; flex-direction: column; gap: clamp(1rem, 2.4vh, 1.5rem); }
 .hero h1 { font-size: clamp(3.5rem, min(7vw, 12.5vh), 7rem); }
 .hero h1 span { display: block; }
@@ -26,7 +28,7 @@
 .slip:has(:focus-visible) span, .chip:has(:focus-visible) span, .switch label:has(:focus-visible) span { outline: 3px solid var(--ink); outline-offset: 2px; }
 .hero .small { color: var(--ink); max-width: 33rem; }
 
-.hero__folders { --leaf: clamp(15rem, min(21.5vw, 40vh), 20rem); position: absolute; z-index: 1; right: max(3vw, 1.5rem); bottom: 9vh; width: calc(var(--leaf) * 2); height: calc(var(--leaf) * 1.4056); perspective: 1500px; perspective-origin: 40% 0; translate: calc(var(--x, 0) * -34px) calc(var(--y, 0) * -14px + var(--s, 0) * -9vh); }
+.hero__folders { --leaf: clamp(15rem, min(21.5vw, 40vh), 27rem); position: absolute; z-index: 1; right: max(3vw, 1.5rem); bottom: 9vh; width: calc(var(--leaf) * 2); height: calc(var(--leaf) * 1.4056); perspective: 1500px; perspective-origin: 40% 0; translate: calc(var(--x, 0) * -34px) calc(var(--y, 0) * -14px + var(--s, 0) * -9vh); }
 .folder { position: absolute; right: 0; top: 0; width: var(--leaf); aspect-ratio: 720 / 1012; transform-style: preserve-3d; transform: rotateX(13deg) rotateZ(-1.2deg); display: none; }
 .hero:has([name="hero"][value="1"]:checked) [data-folder="1"],
 .hero:has([name="hero"][value="2"]:checked) [data-folder="2"],
@@ -38,7 +40,7 @@
 .folder__leaf { filter: drop-shadow(0 26px 22px rgb(17 24 32 / .42)); }
 .folder__leaf .sheet { position: absolute; inset: 9.5% 4% 4% 5%; padding: .875rem 1rem; overflow: hidden; }
 .folder .sheet__section { margin: .5rem 0 .35rem; font-size: 1.0625rem; }
-.folder .note { font-size: clamp(.875rem, 1.12vw, 1rem); line-height: 1.5; }
+.folder .note { font-size: clamp(.875rem, 1.12vw, 1.25rem); line-height: 1.5; }
 .folder__cover { transform-style: preserve-3d; transform-origin: 1.5% 50%; transform: rotateY(-176deg); }
 .folder__front, .folder__inside { backface-visibility: hidden; }
 .folder__front span { position: absolute; left: 14%; right: 14%; top: 30%; padding: .75rem; background: var(--paper); text-align: center; font-weight: 700; line-height: 1.3; }
@@ -68,6 +70,7 @@
 .tab { position: relative; flex: 0 1 9.75rem; margin-inline: -.35rem; aspect-ratio: 720 / 1012; transform-style: preserve-3d; cursor: pointer; }
 .tab__card { position: absolute; inset: 0; background: url("../room/folder.webp") center / 100% 100%; transform: perspective(1300px) rotateY(-26deg); transition: transform .5s var(--settle); filter: drop-shadow(-6px 10px 8px rgb(17 44 56 / .28)); pointer-events: none; }
 .tab__card > span { position: absolute; left: 11%; right: 11%; top: 24%; padding: .625rem .25rem; background: var(--paper); text-align: center; font-size: 1rem; line-height: 1.25; }
+.tab__card i { font-style: normal; white-space: nowrap; }
 .tab__card b { display: block; font: 400 2rem/1 var(--display); }
 @media (hover: hover) { .tab:hover .tab__card { transform: perspective(1300px) rotateY(-18deg) translateY(-6%); } }
 /* Neighbours make room for the one that is pulled out. */
@@ -167,7 +170,7 @@
 
 /* ---------- 7. The cabinet ---------- */
 .cabinet { position: relative; min-height: min(100svh, 58rem); overflow: clip; display: grid; background: #d9dedd; }
-.cabinet__art { position: absolute; inset: -4% 0; width: 100%; height: 108%; object-fit: cover; object-position: 60% 70%; transform: translate3d(0, calc((var(--p, .5) - .5) * -6%), 0) scale(calc(1.02 + var(--p, 0) * .06)); }
+.cabinet__art { position: absolute; inset: -4% 0; width: 100%; height: 108%; object-fit: cover; object-position: 60% 42%; transform: translate3d(0, calc((var(--p, .5) - .5) * -6%), 0) scale(calc(1.02 + var(--p, 0) * .06)); }
 .cabinet__copy { position: relative; align-self: start; width: 54%; padding: clamp(3rem, 9vh, 6rem) 0 3rem var(--edge); display: grid; gap: 1rem; }
 .cabinet__copy p { max-width: 33rem; }
 
@@ -230,9 +233,24 @@
     .motion .stop { width: 46vw; margin-left: 0; display: grid; justify-items: center; align-content: start; perspective: 1400px; }
     .motion .stops { padding-left: 27vw; box-sizing: content-box; }
     .motion .stop::before { content: ""; width: 2.25rem; height: clamp(1.75rem, 6vh, 3.5rem); background: linear-gradient(90deg, #7c561f, #eac680 32%, #c99a45 60%, #7c561f); }
-    .motion .stop__card { width: min(36rem, 42vw); max-width: none; padding: clamp(1.25rem, 3.4vh, 2.25rem); gap: clamp(.75rem, 2vh, 1.25rem); transform-origin: 50% 0; transform: rotateZ(var(--swing, 0deg)) rotateY(calc(var(--d, 0) * -46deg)) rotateX(calc(var(--a, 0) * -10deg)) translateZ(calc(var(--a, 0) * -180px)); box-shadow: 0 30px 50px -24px rgb(0 0 0 / .65); }
+    .motion .stop__card { width: clamp(24rem, 42vw, max(36rem, min(48vh, 46rem))); max-width: none; padding: clamp(1.25rem, 3.4vh, 2.25rem); gap: clamp(.75rem, 2vh, 1.25rem); transform-origin: 50% 0; transform: rotateZ(var(--swing, 0deg)) rotateY(calc(var(--d, 0) * -46deg)) rotateX(calc(var(--a, 0) * -10deg)) translateZ(calc(var(--a, 0) * -180px)); box-shadow: 0 30px 50px -24px rgb(0 0 0 / .65); }
     .motion .stop__card > p:not(.note) { font-size: clamp(1.0625rem, 2.5vh, 1.3125rem); }
     .motion .stop__card h3 { font-size: clamp(2.5rem, 6vh, 3.5rem); }
+}
+
+/* ---------- Short and narrow laptops ---------- */
+@media (min-width: 900px) and (max-height: 720px) {
+    .hero__copy { padding-top: 1.5rem; padding-bottom: 1rem; gap: .75rem; }
+    .hero h1 { font-size: clamp(3rem, 11vh, 5rem); }
+    .lead { font-size: 1.125rem; line-height: 1.4; }
+    .slips { gap: .3125rem; }
+    .slips legend { margin-bottom: .375rem; }
+    .slip span { padding-block: .5rem; }
+}
+@media (min-width: 900px) and (max-width: 1180px) {
+    .hero__copy { width: 47%; }
+    .hero__folders { --leaf: clamp(13.5rem, min(23vw, 40vh), 15.5rem); right: 1rem; }
+    .lead { font-size: 1.125rem; }
 }
 
 /* ---------- Smaller screens ---------- */
@@ -243,7 +261,7 @@
 @media (max-width: 899px) {
     .hero { min-height: 0; padding-bottom: 2.5rem; }
     .scene { bottom: auto; height: calc(100svh - var(--bar)); min-height: 44rem; }
-    .scene__world { inset: 0; width: 100%; height: 100%; aspect-ratio: auto; translate: none; }
+    .scene > .scene__world { inset: 0; width: 100%; height: 100%; aspect-ratio: auto; translate: none; }
     .scene__room { object-fit: cover; object-position: 50% 100%; }
     .scene__desk { display: none; }
     .scene__light { background: linear-gradient(rgb(251 251 246 / .6), transparent 70%); }
@@ -267,6 +285,7 @@
     .tab { flex: 0 0 8rem; scroll-snap-align: center; }
     .motion .carrier--follow { display: block; width: 5rem; max-width: none; left: calc(var(--gutter) + 1.125rem); top: 15rem; translate: -50% -50%; rotate: 90deg; transform: translateX(var(--v, 0)); z-index: 2; }
     .claim { grid-template-columns: minmax(0, 1fr); }
+    .switch { justify-self: start; }
     .claim__view { grid-template-columns: minmax(0, 1fr); }
     .claim__note { grid-area: auto; margin-top: .5rem; }
     .drawers { grid-template-columns: 1fr 1fr; }

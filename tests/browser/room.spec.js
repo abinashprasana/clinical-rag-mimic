@@ -311,3 +311,67 @@ test("the folder is laid down once a visit, and asking never waits for it", asyn
   await page.waitForTimeout(60);
   expect(await moving()).toBe(0);
 });
+
+test("a folder that doesn't load leaves the drawer pointing at the open one", async ({ page }) => {
+  await enter(page);
+  await page.route("**/notes/29000009", (route) => route.abort());
+  await page.locator('.pick:has([value="29000009"])').click();
+  await expect(page.locator("#no-line")).toContainText("71 year old, irregular heartbeat folder couldn't be opened");
+  await expect(page.locator('[name="folder"]:checked')).toHaveValue(HEART);
+  await expect(page.locator("#note-title")).toHaveText("74 year old, heart failure");
+});
+
+test("a look at the test results doesn't lose the talk, starting over does", async ({ page }) => {
+  await enter(page);
+  await ask(page, DOSE);
+  await page.getByRole("link", { name: "Test results" }).click();
+  await page.goBack();
+  await expect(page.locator(".turn")).toHaveCount(1);
+  await page.locator(".said").click();
+  await expect(page.locator("#note mark")).toHaveText("1. Furosemide 60 mg PO daily");
+  await page.getByRole("button", { name: "Start over" }).click();
+  await page.reload();
+  await expect(page.locator("#question-label")).toContainText("heart failure");
+  await expect(page.locator(".turn")).toHaveCount(0);
+});
+
+test("nothing from a real note is stored in the browser", async ({ page }) => {
+  await page.route("**/notes", (route) => route.fulfill({ json: { folders: [], by_id_only: true } }));
+  await page.route("**/ask", (route) => route.fulfill({ json: { kind: "missing", answer: "SECRET TEXT", citations: [{ chunk_idx: 1, chunk_text: "SECRET TEXT" }] } }));
+  await page.goto("/room");
+  await expect(page.locator("#find")).toBeVisible();
+  await ask(page, "Anything about admission 20000001?");
+  expect(await page.evaluate(() => JSON.stringify([{ ...sessionStorage }, { ...localStorage }]))).not.toContain("SECRET");
+});
+
+test("the marked line is brought back after a turn of the screen", async ({ page }) => {
+  await enter(page);
+  await ask(page, DOSE);
+  await page.setViewportSize({ width: 390, height: 780 });
+  await page.locator(".views").getByRole("button", { name: "Note" }).click();
+  await expect(page.locator("#note mark")).toBeInViewport();
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await expect(page.locator("#note mark")).toBeInViewport();
+});
+
+test("on a small laptop every folder is in sight", async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 650 });
+  await enter(page);
+  for (const label of ["Pneumonia", "New diabetes", "Any folder"]) await expect(page.locator(".pick", { hasText: label })).toBeInViewport({ ratio: 1 });
+  expect(await page.locator("#folders").evaluate((e) => e.scrollHeight - e.clientHeight)).toBeLessThanOrEqual(0);
+});
+
+test("on a phone lying on its side the question box stays beside the note", async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  await enter(page);
+  await ask(page, DOSE);
+  await expect(page.locator("#note mark")).toBeInViewport();
+  await expect(page.locator("#question")).toBeInViewport({ ratio: 1 });
+});
+
+test("the section strip names the section of the marked line", async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await enter(page);
+  await ask(page, "What is the discharge diagnosis?");
+  await expect(page.locator(".jump a[aria-current]")).toHaveText("Discharge Diagnosis");
+});
