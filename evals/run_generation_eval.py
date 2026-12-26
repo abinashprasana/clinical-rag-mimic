@@ -23,7 +23,6 @@ import json
 import os
 import sys
 import time
-import uuid
 from collections import Counter
 
 from evals import common
@@ -38,9 +37,8 @@ FDA_STUB = {'drug_name': 'stub', 'source': 'evaluation stub (no network call)'}
 def offline_agent_patches():
     """Disable Gemini and stub openFDA for the whole process."""
     import config
-    from agent import graph, llm
+    from agent import graph
     config.GEMINI_API_KEY = ''
-    llm._client, llm._client_checked = None, True
     graph.fda_label_tool = lambda name: {**FDA_STUB, 'drug_name': name}
 
 
@@ -77,7 +75,7 @@ def is_correct(question, record):
 
 
 def run_agent(questions, graph, scope_note=False):
-    """One fresh thread per question, so no conversation memory leaks between
+    """One fresh conversation per question, so no conversation memory leaks between
     them. With scope_note, each question is answered from its scope_note_id
     note only."""
     import agent.graph as agent_graph
@@ -90,11 +88,8 @@ def run_agent(questions, graph, scope_note=False):
         for q in questions:
             reflections.clear()
             start = time.perf_counter()
-            state = graph.invoke({
-                'question': q['question'], 'step_count': 0, 'reflection_regenerated': False,
-                'needs_clarification': False, 'route': None, 'retrieved_chunks': [], 'fda_result': None,
-                'note_filter': q.get('scope_note_id') if scope_note else None,
-            }, config={'configurable': {'thread_id': str(uuid.uuid4())}})
+            state = graph.invoke(agent_graph.new_turn(
+                q['question'], note_id=q.get('scope_note_id') if scope_note else None))
             first = reflections[0] if reflections else None
             records.append({
                 'id': q['id'],
@@ -263,7 +258,7 @@ def main(argv=None):
     embed_model = SentenceTransformer(config.EMBEDDING_MODEL)
     index = faiss.read_index(os.path.join(corpus.output_dir, 'faiss_index.index'))
     generator = load_generator()
-    graph = build_graph(embed_model, index, corpus.chunks, corpus.provenance, generator)
+    graph = build_graph(embed_model, index, corpus.main_chunks, corpus.main_provenance, generator, corpus.short)
 
     records = run_agent(questions, graph, scope_note=args.scope == 'note')
     result = {
@@ -275,7 +270,7 @@ def main(argv=None):
         'scores': score(questions, records),
     }
     if not args.no_legacy:
-        result['legacy'] = (legacy_demo(embed_model, index, corpus.chunks, corpus.provenance, generator)
+        result['legacy'] = (legacy_demo(embed_model, index, corpus.main_chunks, corpus.main_provenance, generator)
                             if args.corpus == 'demo' else legacy_real())
 
     agg_dir, records_dir = common.output_dirs(args.corpus, args.include_unreviewed)

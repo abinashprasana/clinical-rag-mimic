@@ -122,6 +122,8 @@ def test_ask_preserves_success_contract_across_branches(
         'reflection': result['reflection'],
         'needs_clarification': result['needs_clarification'],
         'fda_result': result['fda_result'],
+        'note_id': None,
+        'degraded': False,
     }
 
 
@@ -341,10 +343,12 @@ def test_module_level_vercel_app_is_fabricated_and_healthy():
     assert body['external_ai'] == bool(app_module.config.GEMINI_API_KEY)
 
 
-def test_public_demo_question_returns_only_synthetic_evidence():
+def test_public_demo_question_returns_only_synthetic_evidence(monkeypatch):
+    import demo.runtime
+    monkeypatch.setattr(demo.runtime, 'get_client', lambda: None)
     response = app_module.app.test_client().post(
         '/ask',
-        json={'question': 'What discharge diagnoses are documented?'},
+        json={'question': 'What was the discharge diagnosis of the pneumonia patient?'},
     )
 
     assert response.status_code == 200

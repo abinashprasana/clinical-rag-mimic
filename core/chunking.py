@@ -70,6 +70,17 @@ def section_chunk(text):
 
     return chunks if chunks else fixed_chunk(text)
 
+def short_sections(text):
+    """The sections section_chunk leaves out for being under MIN_CHUNK_WORDS,
+    such as "[Allergies] No known drug allergies." They get their own index;
+    see core/short_sections.py."""
+    pattern = '|'.join(re.escape(h) for h in MIMIC_SECTIONS)
+    parts = re.split(f'({pattern}):', text, flags=re.IGNORECASE)
+    if len(parts) < 5:  # section_chunk falls back to fixed chunks below two sections
+        return []
+    return [f'[{header.strip()}] {" ".join(body.split())}' for header, body in zip(parts[1::2], parts[2::2])
+            if 0 < len(body.split()) < MIN_CHUNK_WORDS]
+
 _SENTENCE_END = re.compile(r'(?<=[.!?])\s')
 
 def _first_sentence(text, max_words=30):

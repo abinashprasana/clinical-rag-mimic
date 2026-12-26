@@ -13,6 +13,7 @@ import re
 from collections import defaultdict
 
 import config
+from core import short_sections
 
 CORPUS_DIRS = {'demo': 'outputs_demo', 'real': 'outputs'}
 REAL_EVAL_DIR = os.path.join('outputs', 'eval')
@@ -35,8 +36,16 @@ def chunk_section(chunk_text):
 
 
 class Corpus:
-    def __init__(self, name, chunks, provenance, output_dir):
+    """chunks and provenance cover the main index followed by the short
+    sections, matching the chunk_idx retrieval returns; main_chunks and
+    main_provenance are the main index alone."""
+
+    def __init__(self, name, chunks, provenance, output_dir, short=None):
         self.name = name
+        self.short = short
+        self.main_chunks, self.main_provenance = chunks, provenance
+        if short:
+            chunks, provenance = chunks + short.chunks, provenance + short.provenance
         self.chunks = chunks
         self.provenance = provenance
         self.output_dir = output_dir
@@ -67,4 +76,5 @@ def load_corpus(name):
     output_dir = CORPUS_DIRS[name]
     with open(os.path.join(output_dir, 'chunks_data.pkl'), 'rb') as f:
         data = pickle.load(f)
-    return Corpus(name, data['chunks'], data['provenance'], output_dir)
+    short = short_sections.load(os.path.join(output_dir, short_sections.FILENAME), len(data['chunks']))
+    return Corpus(name, data['chunks'], data['provenance'], output_dir, short)

@@ -1,6 +1,5 @@
 """Generation scoring and the reflection observer hook. Fabricated text only;
 the agent runs with stubbed retrieval and generation, so no models load."""
-import uuid
 
 from agent import graph
 from evals.run_generation_eval import is_correct, outcome_of, run_agent, score
@@ -60,18 +59,11 @@ def stub_graph(monkeypatch, draft):
     monkeypatch.setattr(graph, 'retrieve_chunks', lambda *a, **k: [CHUNK])
     monkeypatch.setattr(graph, 'generate_answer', lambda question, chunks, gen: (draft, 0.0))
     monkeypatch.setattr(graph.llm, 'gemini_route', lambda *a, **k: None)
-    return graph.build_graph(None, None, [CHUNK['chunk_text']], [{}], None)
+    return graph.build_graph(None, None, [CHUNK['chunk_text']], [CHUNK], None)
 
 
 def invoke(compiled, question):
-    return compiled.invoke({
-        'question': question, 'step_count': 0, 'reflection_regenerated': False,
-        'needs_clarification': False, 'route': None, 'retrieved_chunks': [], 'fda_result': None,
-    }, config={'configurable': {'thread_id': str(uuid.uuid4())}})
-
-
-def comparable(state):
-    return {k: v for k, v in state.items() if k != 'messages'}
+    return compiled.invoke(graph.new_turn(question, note_id=str(CHUNK['hadm_id'])))
 
 
 def test_observer_hook_does_not_change_agent_output(monkeypatch):
@@ -84,16 +76,19 @@ def test_observer_hook_does_not_change_agent_output(monkeypatch):
         with_observer = invoke(compiled, question)
     finally:
         graph._reflection_observers.clear()
-    assert comparable(with_observer) == comparable(without)
+    assert with_observer == without
     assert seen and seen[0][3] == 1 and seen[0][2]['supported'] is True
 
 
-def test_run_agent_records_first_decision_and_retry(monkeypatch):
+def test_run_agent_records_the_check_and_the_refusal(monkeypatch):
     compiled = stub_graph(monkeypatch, 'The patient underwent cardiac bypass surgery.')
-    records = run_agent([q('q001', 'answer', 'single_fact') | {'question': 'What surgery was done?'}], compiled)
+    monkeypatch.setattr(graph, 'quoted_answer', lambda evidence: None)
+    question = q('q001', 'answer', 'single_fact') | {'question': 'What surgery was done?',
+                                                     'scope_note_id': str(CHUNK['hadm_id'])}
+    records = run_agent([question], compiled, scope_note=True)
     record = records[0]
     assert record['first_supported'] is False
-    assert record['retried'] is True and record['retry_draft_changed'] is False
+    assert record['retried'] is False
     assert record['outcome'] == 'refused_by_gate'
     assert record['passages'] == [3]
     assert graph._reflection_observers == []

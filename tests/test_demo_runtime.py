@@ -19,7 +19,7 @@ def test_public_label_is_explicitly_fabricated():
 
 
 def test_diagnosis_query_is_grounded_in_fabricated_evidence(force_offline):
-    result = run_turn('What discharge diagnoses are documented?')
+    result = run_turn('What was the discharge diagnosis of the pneumonia patient?')
 
     assert result['route'] == 'retrieve'
     assert result['reflection']['supported'] is True
@@ -43,11 +43,10 @@ def test_medication_question_does_not_collide_with_disposition(force_offline):
     # Discharge Disposition section, so a medications question containing
     # "at home" incorrectly matched disposition instead. See README's
     # Public deployment (Vercel) section for the full writeup.
-    result = run_turn('What was the patient prescribed to take at home?')
+    result = run_turn('What was the pneumonia patient prescribed to take at home?')
 
     assert result['citations']
-    top_section = result['citations'][0]['chunk_text'].split(':', 1)[0]
-    assert top_section in ('Discharge Medications', 'Medications on Admission')
+    assert ', Discharge Medications:' in result['final_answer']
 
 
 class _FakeEmbedding:
@@ -75,7 +74,7 @@ class _FakeClient:
         self._generate_text = generate_text
         self.models = self
 
-    def embed_content(self, model, contents):
+    def embed_content(self, model, contents, config):
         dim = 3072
         return _FakeEmbedResponse([[1.0] * dim for _ in contents])
 
@@ -90,7 +89,7 @@ def test_gemini_path_used_when_client_available(monkeypatch):
     )
     monkeypatch.setattr(demo_runtime, 'get_client', lambda: _FakeClient(fake_answer))
 
-    result = run_turn('What is the discharge diagnosis?')
+    result = run_turn('What is the discharge diagnosis of the pneumonia patient?')
 
     assert 'Gemini' in result['tool_used']
     assert result['final_answer'] == fake_answer
@@ -106,7 +105,58 @@ def test_falls_back_to_offline_path_when_gemini_call_raises(monkeypatch):
 
     monkeypatch.setattr(demo_runtime, 'get_client', lambda: _BrokenClient())
 
-    result = run_turn('What is the discharge diagnosis?')
+    result = run_turn('What is the discharge diagnosis of the pneumonia patient?')
 
     assert 'offline' in result['tool_used']
     assert result['citations']
+
+
+def test_question_naming_nobody_asks_which_patient(force_offline):
+    for question in ('What medications were prescribed at discharge?', 'What was the potassium?',
+                     'What medications was the stroke patient discharged on?',
+                     'What medications were the pneumonia patient and the asthma patient discharged on?'):
+        result = run_turn(question)
+        assert result['needs_clarification'] and not result['citations'], question
+
+
+def test_every_passage_comes_from_the_patient_asked_about(force_offline):
+    result = run_turn('What was the heart failure patient discharged on?')
+    assert {c['hadm_id'] for c in result['citations']} == {29000002}
+    assert result['note_id'] == '29000002' and result['degraded'] is True
+
+
+def test_recorded_dose_is_answered_and_general_dose_is_not(force_offline):
+    recorded = run_turn('What dose of furosemide was the heart failure patient discharged on?')
+    assert 'Furosemide 60 mg' in recorded['final_answer']
+    assert run_turn('What is the usual dose of furosemide?')['route'] == 'direct'
+
+
+def test_short_sections_can_be_quoted(force_offline):
+    result = run_turn('What is the family history of the 45 year old with new diabetes?')
+    assert 'Both parents with type 2 diabetes' in result['final_answer']
+
+
+def test_rejected_draft_is_replaced_by_a_quote(monkeypatch):
+    monkeypatch.setattr(demo_runtime, 'get_client', lambda: _FakeClient('The patient was discharged on warfarin.'))
+    result = run_turn('What medications was the pneumonia patient discharged on?')
+    assert 'warfarin' not in result['final_answer'] and 'Levofloxacin 750 mg' in result['final_answer']
+    assert result['degraded'] is False
+
+
+def test_no_gemini_call_starts_without_enough_time(monkeypatch):
+    client = _FakeClient('unused')
+    client.embed_content = client.generate_content = lambda **_: pytest.fail('called Gemini')
+    monkeypatch.setattr(demo_runtime, 'get_client', lambda: client)
+    monkeypatch.setattr(demo_runtime.config, 'PUBLIC_REQUEST_SECONDS', 5)
+    assert run_turn('What medications was the pneumonia patient discharged on?')['degraded'] is True
+
+
+def test_gemini_failure_is_logged_without_the_question(monkeypatch, caplog):
+    class Broken:
+        class models:
+            @staticmethod
+            def embed_content(**_):
+                raise RuntimeError('pneumonia patient')
+    monkeypatch.setattr(demo_runtime, 'get_client', lambda: Broken())
+    run_turn('What medications was the pneumonia patient discharged on?')
+    assert 'RuntimeError' in caplog.text and 'pneumonia' not in caplog.text

@@ -1,27 +1,39 @@
-"""LangGraph orchestration: retrieve -> decide-if-tool-needed -> call tool ->
-reflect -> respond. Nodes marked STUB below are placeholder logic validating
-the graph wiring/checkpointing/session-keying; they're replaced with real
-Gemini/local-model calls in later build steps without changing the graph
-shape itself.
+"""LangGraph orchestration of one turn:
 
-Session memory: MemorySaver checkpoints AgentState per thread_id, in-process
-only, no disk persistence -- state is gone on restart, by design ("session-
-level memory only"). A single module-level graph/checkpointer instance is
-reused across requests, so Flask must run as a single worker process (see
-app.py's waitress config) or threads would each get their own state.
+    route -> select_note -> retrieve -> generate -> reflect -> respond
+          -> dosage (FDA label) ----------------------------> respond
+          -> about ------------------------------------------> respond
+          -> clarify ----------------------------------------> respond
+
+Three rules hold for every answer about a patient:
+
+* it comes from one admission. select_note works out which, or asks;
+* the generator only runs on retrieved passages. A drug with no FDA label and
+  a question about the assistant get fixed replies;
+* a draft the faithfulness check rejects is replaced by a quoted passage or a
+  refusal. It is not regenerated: greedy decoding on the same prompt returns
+  the same draft.
+
+Conversations live in this process only (agent.graph.Session) and are gone on
+restart, so the app has to run as a single worker process.
 """
+from collections import OrderedDict
+from dataclasses import dataclass, field
 import re
+import threading
 
 from langgraph.graph import StateGraph, END
-from langgraph.checkpoint.memory import MemorySaver
 
 from agent.state import AgentState
 from agent.tools import fda_label_tool
 from agent.reflection import local_reflect
 from agent import llm
-from core.retrieval import retrieve_chunks
-from core.extractive import decompose, hybrid_answer
+from core.drugs import first_drug
+from core.extractive import decompose, hybrid_answer, quoted_answer
 from core.generation import generate_answer, is_answerable
+from core.notes import NoteDirectory, ask_which_patient
+from core.questions import asks_about_drug_label
+from core.retrieval import retrieve_chunks, score_notes
 import config
 
 REFUSAL_TEXT = (
@@ -33,143 +45,111 @@ REFUSAL_TEXT = (
 # answerability check and the model refuse the same way.
 NOT_IN_NOTES_TEXT = 'I cannot find this information in the provided notes.'
 
-_STOPWORDS = {
-    'the', 'a', 'an', 'is', 'of', 'for', 'and', 'what', 'dose', 'dosage',
-    'contraindications', 'contraindication', 'to', 'in', 'take', 'much',
-    'how', 'mg', 'daily', 'does', 'do', 'i', 'my',
-}
-
-
-def _guess_drug_name(question: str) -> str | None:
-    """Crude candidate-word extraction, replaced by Gemini structured
-    extraction in the Gemini-integration build step. Picks the first
-    non-stopword token as a placeholder guess."""
-    words = re.findall(r"[a-zA-Z][a-zA-Z\-]+", question)
-    for w in words:
-        if w.lower() not in _STOPWORDS:
-            return w
-    return None
+NO_LABEL_TEXT = (
+    'I could not get an FDA label for that drug, so I have no dosing information to show. '
+    'Check the spelling, or look it up in the official label.'
+)
+ABOUT_TEXT = (
+    'I answer questions about discharge notes, one patient at a time, and show the passages each '
+    'answer came from. I can also look up a drug\'s FDA label. I do not diagnose or recommend treatment.'
+)
+TOO_SHORT_TEXT = (
+    "Could you say a bit more about what you'd like to know? "
+    "For example, ask about one patient's diagnosis or medications, "
+    "or a drug's dosage or contraindications."
+)
 
 
 # --- Nodes -------------------------------------------------------------
 
-def _stub_route(state: AgentState) -> None:
-    """Fallback used when no GEMINI_API_KEY is configured. Cruder than the
-    Gemini router but keeps the app functional without a key."""
-    question = state['question'].lower()
-    dosage_words = ('dose', 'dosage', 'contraindicat', 'mg ', 'milligram', 'overdose')
-    if any(w in question for w in dosage_words):
-        state['route'] = 'dosage'
-        state['drug_name'] = _guess_drug_name(state['question'])
-    elif len(question.split()) < 3:
-        state['route'] = 'clarify'
-        state['clarification_question'] = (
-            "Could you say a bit more about what you'd like to know? "
-            "For example, ask about a specific note's diagnosis, medications, "
-            "or a drug's dosage/contraindications."
-        )
-    else:
-        state['route'] = 'retrieve'
+def _local_route(state: AgentState) -> str:
+    if asks_about_drug_label(state['question']):
+        return 'dosage'
+    if len(state['question'].split()) < 3 and not (state.get('active_note') or state.get('note_filter')):
+        return 'clarify'
+    return 'retrieve'
 
 
 def route_node(state: AgentState) -> AgentState:
-    """Routes via Gemini structured output when a free-tier API key is
-    configured; otherwise falls back to a local keyword heuristic. Only ever
-    sees the question + short history, never clinical note text."""
-    state['step_count'] = state.get('step_count', 0) + 1
-    decision = llm.gemini_route(state['question'], state.get('messages'))
-    if decision is None:
-        _stub_route(state)
-        return state
-
-    state['route'] = decision.get('route', 'retrieve')
-    if state['route'] == 'dosage':
-        state['drug_name'] = decision.get('drug_name') or _guess_drug_name(state['question'])
-    if state['route'] == 'clarify':
-        state['clarification_question'] = (
-            decision.get('clarification_question')
-            or "Could you say a bit more about what you'd like to know?"
-        )
-    return state
+    """Gemini picks the route when llm allows it (fabricated notes and a key),
+    otherwise local rules do. A dose recorded in a note is never looked up on
+    a drug label, whichever one decided."""
+    decision = llm.gemini_route(state['question'], state.get('earlier_questions')) or {}
+    route = decision.get('route') or _local_route(state)
+    if route == 'dosage' and not asks_about_drug_label(state['question']):
+        route = 'retrieve'
+    update = {'route': route}
+    if route == 'dosage':
+        # Only a known drug name goes to openFDA, never other question text.
+        update['drug_name'] = first_drug(state['question']) or first_drug(decision.get('drug_name') or '')
+    if route == 'clarify':
+        update['clarification_question'] = decision.get('clarification_question') or TOO_SHORT_TEXT
+    return update
 
 
-def make_retrieve_node(embedding_model, faiss_index, chunks, provenance):
-    """Real MIMIC retrieval tool -- not an LLM call, so it's wired for real
-    now rather than stubbed. Injected with the heavy FAISS/model objects
-    loaded once at app startup rather than reloading them per call."""
+def make_select_note_node(embedding_model, faiss_index, provenance, directory):
+    def select_note_node(state: AgentState) -> AgentState:
+        if state.get('note_filter'):
+            return {'note_id': str(state['note_filter'])}
+        choice = directory.choose(
+            state['question'], lambda: score_notes(state['question'], embedding_model, faiss_index, provenance))
+        if choice.note_id:
+            return {'note_id': choice.note_id}
+        if choice.problem == 'vague' and state.get('active_note'):
+            return {'note_id': state['active_note']}
+        return {'route': 'clarify', 'clarification_question': ask_which_patient(choice.problem)}
+    return select_note_node
+
+
+def make_retrieve_node(embedding_model, faiss_index, chunks, provenance, short=None):
     def retrieve_node(state: AgentState) -> AgentState:
-        state['step_count'] += 1
-        # Optional: answer only from one admission's note (see
-        # core.retrieval.retrieve_chunks); unset for normal app requests.
-        note_filter = state.get('note_filter')
-        if config.ANSWER_MODE == 'hybrid':
-            # Retrieve each part of a two-part question on its own; cite the
-            # union of their passages, best first, without repeats.
-            state['part_evidence'] = [
-                (part, retrieve_chunks(part, embedding_model, faiss_index, chunks, provenance,
-                                       k=config.DEFAULT_TOP_K, note_filter=note_filter))
-                for part in decompose(state['question'])
-            ]
-            merged = {}
-            for _, part_chunks in state['part_evidence']:
-                for chunk in part_chunks:
-                    merged.setdefault(chunk['chunk_idx'], chunk)
-            state['retrieved_chunks'] = list(merged.values())
-            return state
-        state['retrieved_chunks'] = retrieve_chunks(
-            state['question'], embedding_model, faiss_index, chunks, provenance,
-            k=config.DEFAULT_TOP_K, note_filter=note_filter,
-        )
-        return state
+        # Retrieve each part of a two-part question on its own; cite the
+        # union of their passages, best first, without repeats.
+        parts = decompose(state['question']) if config.ANSWER_MODE == 'hybrid' else [state['question']]
+        part_evidence = [
+            (part, retrieve_chunks(part, embedding_model, faiss_index, chunks, provenance,
+                                   k=config.DEFAULT_TOP_K, note_filter=state['note_id'], short=short))
+            for part in parts
+        ]
+        merged = {}
+        for _, part_chunks in part_evidence:
+            for chunk in part_chunks:
+                merged.setdefault(chunk['chunk_idx'], chunk)
+        return {'part_evidence': part_evidence, 'retrieved_chunks': list(merged.values())}
     return retrieve_node
 
 
 def dosage_node(state: AgentState) -> AgentState:
-    """Real openFDA tool call -- not an LLM call, so it's wired for real now.
-    Returns None (never a fabricated answer) when the drug isn't found."""
-    state['step_count'] += 1
+    """openFDA label text, shown as it is. No label means a fixed reply, never
+    a generated one."""
     drug_name = state.get('drug_name')
-    state['fda_result'] = fda_label_tool(drug_name) if drug_name else None
-    return state
+    label = fda_label_tool(drug_name) if drug_name else None
+    if label:
+        return {'fda_result': label, 'tool_used': f"FDA Label Lookup: {label.get('drug_name')}"}
+    return {'draft_answer': NO_LABEL_TEXT, 'tool_used': 'FDA label lookup: no label found'}
+
+
+def about_node(state: AgentState) -> AgentState:
+    return {'draft_answer': ABOUT_TEXT, 'tool_used': 'About this assistant'}
 
 
 def clarify_node(state: AgentState) -> AgentState:
-    state['step_count'] += 1
-    state['needs_clarification'] = True
-    if not state.get('clarification_question'):
-        phrased = llm.gemini_clarify(state['question'])
-        state['clarification_question'] = phrased or "Could you clarify your question?"
-    return state
+    return {'needs_clarification': True}
 
 
 def make_generate_node(local_generator):
-    """Real local-model generation. Dosage answers never go through the
-    local model by default -- FDA label text renders directly as a
-    reference card, avoiding paraphrase-introduced error on safety-critical
-    dosage text."""
     def generate_node(state: AgentState) -> AgentState:
-        state['step_count'] += 1
-        if state.get('fda_result'):
-            state['draft_answer'] = None
-            state['tool_used'] = f"FDA Label Lookup: {state['fda_result'].get('drug_name')}"
-        elif state.get('retrieved_chunks') and config.ANSWER_MODE == 'hybrid' and state.get('part_evidence'):
+        passages = state.get('retrieved_chunks') or []
+        tool_used = f'Retrieved {len(passages)} evidence passages'
+        if not passages:
+            return {'draft_answer': NOT_IN_NOTES_TEXT, 'tool_used': tool_used}
+        if config.ANSWER_MODE == 'hybrid' and state.get('part_evidence'):
             answer, refused = hybrid_answer(state['part_evidence'], local_generator)
-            state['draft_answer'] = NOT_IN_NOTES_TEXT if refused else answer
-            state['tool_used'] = f"Retrieved {len(state['retrieved_chunks'])} evidence passages"
-            return state
-        elif state.get('retrieved_chunks'):
-            passages = state['retrieved_chunks'][:config.GENERATION_TOP_K]
-            if config.ANSWERABILITY_CHECK and not is_answerable(state['question'], passages, local_generator):
-                answer = NOT_IN_NOTES_TEXT
-            else:
-                answer, _ = generate_answer(state['question'], passages, local_generator)
-            state['draft_answer'] = answer
-            state['tool_used'] = f"Retrieved {len(state['retrieved_chunks'])} evidence passages"
         else:
-            answer, _ = generate_answer(state['question'], [], local_generator)
-            state['draft_answer'] = answer
-            state['tool_used'] = 'Answered directly'
-        return state
+            top = passages[:config.GENERATION_TOP_K]
+            refused = config.ANSWERABILITY_CHECK and not is_answerable(state['question'], top, local_generator)
+            answer = None if refused else generate_answer(state['question'], top, local_generator)[0]
+        return {'draft_answer': answer if answer and not refused else NOT_IN_NOTES_TEXT, 'tool_used': tool_used}
     return generate_node
 
 
@@ -181,54 +161,34 @@ _reflection_observers = []
 
 
 def reflect_node(state: AgentState) -> AgentState:
-    """Local faithfulness check -- does the draft answer only make claims
-    supported by the retrieved chunks? Fully local, never calls Gemini; this
-    is the real safety gate (see agent/reflection.py)."""
-    state['step_count'] += 1
-    state['reflection'] = local_reflect(state.get('draft_answer'), state.get('retrieved_chunks', []))
-    attempt = 2 if state.get('reflection_regenerated') else 1
+    """Local faithfulness check (agent/reflection.py). A rejected draft gives
+    way to the passage sentence that best answers the question, if one is
+    close enough, and otherwise to a refusal in respond_node."""
+    draft = state.get('draft_answer')
+    reflection = local_reflect(draft, state.get('retrieved_chunks', []))
     for observer in _reflection_observers:
-        observer(
-            state['question'], state.get('draft_answer'),
-            {**state['reflection'], 'unsupported_claims': list(state['reflection']['unsupported_claims'])},
-            attempt,
-        )
-    return state
+        observer(state['question'], draft,
+                 {**reflection, 'unsupported_claims': list(reflection['unsupported_claims'])}, 1)
+    if reflection['supported'] is False and state.get('part_evidence'):
+        quote = quoted_answer(state['part_evidence'])
+        if quote:
+            return {'draft_answer': quote, 'reflection': {
+                'supported': True, 'unsupported_claims': [], 'method': 'quoted from the note'}}
+    return {'reflection': reflection}
 
 
 def reflect_structure_node(state: AgentState) -> AgentState:
-    """Advisory structural check only -- the local reflect_node already
-    passed the faithfulness check by the time this runs, so this never
-    forces a refusal on its own, it only annotates. Sends Gemini the
-    question and the model's own draft answer, never raw retrieved chunks
-    -- see the plan's reflection privacy note."""
-    state['step_count'] += 1
+    """Optional note on structure from Gemini. It never changes the answer,
+    and llm keeps it off unless the notes are fabricated."""
     result = llm.gemini_reflect_structure(state['question'], state.get('draft_answer') or '')
-    if result is not None and state.get('reflection'):
-        state['reflection']['structural_note'] = result.get('note')
-        state['reflection']['well_formed'] = result.get('well_formed', True)
-    return state
+    if result is None:
+        return {}
+    return {'reflection': {**state['reflection'], 'structural_note': result.get('note'),
+                           'well_formed': result.get('well_formed', True)}}
 
 
 def respond_node(state: AgentState) -> AgentState:
-    reflection = state.get('reflection') or {'supported': True, 'unsupported_claims': []}
-
-    if state.get('needs_clarification'):
-        final_answer = state['clarification_question']
-        tool_used = 'Clarification requested'
-    elif state.get('fda_result'):
-        final_answer = None  # UI renders the FDA card directly, not as chat prose
-        tool_used = state.get('tool_used')
-    elif not reflection['supported']:
-        final_answer = REFUSAL_TEXT
-        tool_used = state.get('tool_used')
-    else:
-        final_answer = state.get('draft_answer')
-        tool_used = state.get('tool_used')
-
-    state['final_answer'] = final_answer
-    state['tool_used'] = tool_used
-    state['citations'] = [
+    update = {'citations': [
         {
             'subject_id': c['subject_id'],
             'hadm_id': c['hadm_id'],
@@ -237,41 +197,35 @@ def respond_node(state: AgentState) -> AgentState:
             'chunk_text': c['chunk_text'],
         }
         for c in state.get('retrieved_chunks', [])
-    ]
-    state['messages'] = state.get('messages', []) + [
-        {'role': 'user', 'content': state['question']},
-        {'role': 'assistant', 'content': final_answer or '[FDA label reference returned]'},
-    ]
-    return state
+    ]}
+    if state.get('needs_clarification'):
+        update.update(final_answer=state['clarification_question'], tool_used='Clarification requested')
+    elif state.get('fda_result'):
+        update['final_answer'] = None  # UI renders the FDA card directly, not as chat prose
+    elif (state.get('reflection') or {}).get('supported') is False:
+        update['final_answer'] = REFUSAL_TEXT
+    else:
+        update['final_answer'] = state.get('draft_answer')
+    return update
 
 
-# --- Routing -------------------------------------------------------------
+# --- Graph ---------------------------------------------------------------
 
-def _route_decision(state: AgentState) -> str:
-    return state['route']
-
-
-def _needs_reflection(state: AgentState) -> str:
-    if state.get('fda_result'):
-        return 'skip'
-    return 'reflect'
+def _after_reflection(state: AgentState) -> str:
+    wanted = config.ENABLE_EXTERNAL_REFLECTION and state['reflection']['supported']
+    return 'reflect_structure' if wanted else 'respond'
 
 
-def _reflect_decision(state: AgentState) -> str:
-    reflection = state.get('reflection') or {'supported': True}
-    if reflection['supported']:
-        return 'structure' if config.ENABLE_EXTERNAL_REFLECTION else 'respond'
-    if not state.get('reflection_regenerated') and state['step_count'] < config.MAX_AGENT_STEPS:
-        state['reflection_regenerated'] = True
-        return 'retry'
-    return 'respond'  # already retried once, or hit the step cap -- forced refusal in respond_node
-
-
-def build_graph(embedding_model, faiss_index, chunks, provenance, local_generator):
+def build_graph(embedding_model, faiss_index, chunks, provenance, local_generator, short=None):
+    llm.allow_for_corpus(provenance)
+    directory = NoteDirectory(chunks + (short.chunks if short else []),
+                              provenance + (short.provenance if short else []))
     graph = StateGraph(AgentState)
     graph.add_node('route', route_node)
-    graph.add_node('retrieve', make_retrieve_node(embedding_model, faiss_index, chunks, provenance))
+    graph.add_node('select_note', make_select_note_node(embedding_model, faiss_index, provenance, directory))
+    graph.add_node('retrieve', make_retrieve_node(embedding_model, faiss_index, chunks, provenance, short))
     graph.add_node('dosage', dosage_node)
+    graph.add_node('about', about_node)
     graph.add_node('clarify', clarify_node)
     graph.add_node('generate', make_generate_node(local_generator))
     graph.add_node('reflect', reflect_node)
@@ -279,36 +233,31 @@ def build_graph(embedding_model, faiss_index, chunks, provenance, local_generato
     graph.add_node('respond', respond_node)
 
     graph.set_entry_point('route')
-    graph.add_conditional_edges('route', _route_decision, {
-        'retrieve': 'retrieve',
+    graph.add_conditional_edges('route', lambda state: state['route'], {
+        'retrieve': 'select_note',
         'dosage': 'dosage',
         'clarify': 'clarify',
-        'direct': 'generate',
+        'direct': 'about',
+    })
+    graph.add_conditional_edges('select_note', lambda state: state['route'], {
+        'retrieve': 'retrieve',
+        'clarify': 'clarify',
     })
     graph.add_edge('retrieve', 'generate')
-    graph.add_edge('dosage', 'generate')
-    graph.add_conditional_edges('generate', _needs_reflection, {
-        'reflect': 'reflect',
-        'skip': 'respond',
-    })
-    graph.add_conditional_edges('reflect', _reflect_decision, {
-        'structure': 'reflect_structure',
-        'respond': 'respond',
-        'retry': 'generate',
-    })
+    graph.add_edge('generate', 'reflect')
+    graph.add_conditional_edges('reflect', _after_reflection, ['reflect_structure', 'respond'])
     graph.add_edge('reflect_structure', 'respond')
-    graph.add_edge('clarify', 'respond')
+    for node in ('dosage', 'about', 'clarify'):
+        graph.add_edge(node, 'respond')
     graph.add_edge('respond', END)
+    return graph.compile()
 
-    return graph.compile(checkpointer=MemorySaver())
 
-
-# Module-level singleton: one checkpointer/graph instance per process,
-# matching the single-worker-process requirement (see docstring above).
 _compiled_graph = None
 
 
-def get_graph(embedding_model=None, faiss_index=None, chunks=None, provenance=None, local_generator=None):
+def get_graph(embedding_model=None, faiss_index=None, chunks=None, provenance=None, local_generator=None,
+              short=None):
     """Builds the compiled graph on first call and reuses it after. The
     dependencies are only required on the first (building) call -- later
     callers (e.g. Flask request handlers) can call get_graph() with no
@@ -321,22 +270,63 @@ def get_graph(embedding_model=None, faiss_index=None, chunks=None, provenance=No
                 'chunks/provenance/local_generator (e.g. at app startup) before '
                 'being called with no arguments.'
             )
-        _compiled_graph = build_graph(embedding_model, faiss_index, chunks, provenance, local_generator)
+        _compiled_graph = build_graph(embedding_model, faiss_index, chunks, provenance, local_generator, short)
     return _compiled_graph
 
 
-def run_turn(question: str, thread_id: str) -> AgentState:
-    """Invoke one agent turn for a given session's thread_id. MemorySaver
-    carries prior turns' state (messages, etc.) forward automatically."""
-    graph = get_graph()
-    config_arg = {"configurable": {"thread_id": thread_id}}
-    initial: AgentState = {
+# --- Conversations ---------------------------------------------------------
+
+@dataclass
+class Session:
+    """What one conversation carries from turn to turn."""
+    questions: list[str] = field(default_factory=list)
+    note_id: str | None = None
+    unanswered: str | None = None   # the question we answered with "which patient?"
+
+
+_sessions: OrderedDict[str, Session] = OrderedDict()
+_sessions_lock = threading.Lock()
+_QUESTION_START = re.compile(
+    r'(?:what|which|who|when|where|why|how|is|are|was|were|did|does|do|has|have|had|can|list|show|tell|give)\b',
+    re.IGNORECASE)
+
+
+def _session(thread_id):
+    with _sessions_lock:
+        session = _sessions.setdefault(thread_id, Session())
+        _sessions.move_to_end(thread_id)
+        while len(_sessions) > config.MAX_SESSIONS:
+            _sessions.popitem(last=False)
+        return session
+
+
+def new_turn(question: str, session: Session | None = None, note_id: str | None = None) -> AgentState:
+    session = session or Session()
+    return {
         'question': question,
-        'step_count': 0,
-        'reflection_regenerated': False,
+        'earlier_questions': session.questions[-3:],
+        'active_note': session.note_id,
+        'note_filter': note_id,
         'needs_clarification': False,
-        'route': None,
         'retrieved_chunks': [],
-        'fda_result': None,
     }
-    return graph.invoke(initial, config=config_arg)
+
+
+def run_turn(question: str, thread_id: str, note_id: str | None = None) -> AgentState:
+    """One turn of a conversation. A reply such as "the 68 year old with
+    pneumonia" to "which patient?" finishes the question that was waiting."""
+    session = _session(thread_id)
+    asked = question
+    if session.unanswered and not _QUESTION_START.match(question.strip()) and '?' not in question:
+        reply = re.sub(r'^\s*(?:for|about)\s+', '', question).strip(' .')
+        if not re.search(r'\bpatient\b|\byears?[\s-]old\b|\d{6,}', reply, re.IGNORECASE):
+            condition = re.sub(r'^(?:the|an?)\s+', '', reply, flags=re.IGNORECASE)
+            reply = f'the {condition} patient'
+        asked = f"{session.unanswered.rstrip(' ?.')} for {reply}?"
+    state = get_graph().invoke(new_turn(asked, session, note_id))
+
+    session.questions = [*session.questions, question][-3:]
+    session.note_id = state.get('note_id') or session.note_id
+    waiting = state.get('needs_clarification') and state.get('clarification_question') != TOO_SHORT_TEXT
+    session.unanswered = asked if waiting else None
+    return state

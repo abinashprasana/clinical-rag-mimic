@@ -1,4 +1,4 @@
-"""Retrieval evaluation: five variants side by side, overall and per category,
+"""Retrieval evaluation: the variants side by side, overall and per category,
 with bootstrap intervals, a paired difference against `dense`, and latency.
 
     python -m evals.run_retrieval_eval --corpus demo
@@ -18,7 +18,9 @@ from evals.golden import GOLDEN_FILES, load_questions, select, validate
 from evals.metrics import bootstrap_ci, paired_bootstrap_diff, percentile, query_metrics
 from evals.retrievers import DEFAULT_VARIANT, RERANKER_MODEL, VARIANTS, build_retrievers
 
-HEADLINE = ('recall@1', 'recall@3', 'recall@5', 'mrr', 'ndcg@5')
+# recall_shown counts every passage returned: the app adds up to two short
+# sections after its top five.
+HEADLINE = ('recall@1', 'recall@3', 'recall@5', 'recall_shown', 'mrr', 'ndcg@5')
 PAIRED = ('recall@5', 'mrr')
 
 
@@ -99,7 +101,7 @@ def table_rows(agg):
     return rows
 
 
-HEADERS = ['variant', 'n', 'recall@1', 'recall@3', 'recall@5', 'MRR', 'nDCG@5',
+HEADERS = ['variant', 'n', 'recall@1', 'recall@3', 'recall@5', 'recall shown', 'MRR', 'nDCG@5',
            'recall@5 minus dense (paired)', 'note hit@5', 'p50 ms', 'p95 ms']
 
 

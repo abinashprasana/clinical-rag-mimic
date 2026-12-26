@@ -71,8 +71,24 @@ def _header_boost(chunk_text, query_words, weight=0.15, stem=False):
     overlap = len(header_words & query_words) / len(header_words)
     return weight * overlap
 
+def _embed(question, model):
+    query_vec = model.encode([question]).astype('float32')
+    # FAISS FIX: Normalise query for Inner Product
+    faiss.normalize_L2(query_vec)
+    return query_vec
+
+def score_notes(question, model, index, provenance, depth=200):
+    """{admission id: similarity of its closest passage}, over the depth
+    closest passages, for choosing which note a question is about."""
+    scores, indices = index.search(_embed(question, model), min(depth, len(provenance)))
+    best = {}
+    for score, i in zip(scores[0], indices[0]):
+        if i >= 0:
+            best.setdefault(str(provenance[i]['hadm_id']), float(score))
+    return best
+
 def retrieve_chunks(question, model, index, chunks, provenance, k=config.DEFAULT_TOP_K,
-                    header_boost=True, stem_headers=None, note_first=False, note_filter=None):
+                    header_boost=True, stem_headers=None, note_first=False, note_filter=None, short=None):
     """Returns up to k chunks with their similarity score and source
     subject_id/hadm_id, so answers can be cited back to a real note.
     Near-duplicate passages (from overlapping chunk windows) are dropped in
@@ -85,10 +101,10 @@ def retrieve_chunks(question, model, index, chunks, provenance, k=config.DEFAULT
     arXiv:2507.06715), filling any remaining slots from the global list.
     note_filter, an admission id (hadm_id), restricts retrieval to that one
     note, the way a chart reviewer asks about the admission they have open;
-    None (the default) searches every note as before."""
-    query_vec = model.encode([question]).astype('float32')
-    # FAISS FIX: Normalise query for Inner Product
-    faiss.normalize_L2(query_vec)
+    None (the default) searches every note as before. With a note_filter,
+    short (a core.short_sections.ShortSections) adds up to
+    config.SHORT_SECTION_SLOTS of that note's short sections."""
+    query_vec = _embed(question, model)
 
     if stem_headers is None:
         stem_headers = config.RETRIEVAL_STEM_HEADERS
@@ -136,4 +152,8 @@ def retrieve_chunks(question, model, index, chunks, provenance, k=config.DEFAULT
         })
         if len(results) == k:
             break
+    if short is not None and note_filter is not None:
+        extra = sorted(short.candidates(note_filter, query_vec[0]), reverse=True,
+                       key=lambda c: c[1] + _header_boost(short.chunks[c[0]], query_words, stem=stem_headers))
+        results += [short.result(i, score) for i, score in extra[:config.SHORT_SECTION_SLOTS]]
     return results

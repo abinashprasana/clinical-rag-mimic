@@ -40,7 +40,7 @@ def compute(questions):
     for q in questions:
         parts = []
         for part in decompose(q['question']):
-            chunks = retrieve_chunks(part, model, index, corpus.chunks, corpus.provenance, k=config.DEFAULT_TOP_K)
+            chunks = retrieve_chunks(part, model, index, corpus.main_chunks, corpus.main_provenance, k=config.DEFAULT_TOP_K)
             score, unit, chunk = best_unit(part, chunks, reranker)
             parts.append({
                 'score': score, 'unit': unit, 'is_list': is_list_unit(unit),
@@ -66,7 +66,7 @@ def add_top_passages(cache, questions):
     index = faiss.read_index(f'{corpus.output_dir}/faiss_index.index')
     for q in questions:
         for part, p in zip(decompose(q['question']), cache[q['id']]):
-            top = retrieve_chunks(part, model, index, corpus.chunks, corpus.provenance, k=1)[0]
+            top = retrieve_chunks(part, model, index, corpus.main_chunks, corpus.main_provenance, k=1)[0]
             p['top_body'] = _HEADER.sub('', top['chunk_text']).strip()
             p['top_is_list'] = is_list_unit(p['top_body'])
 

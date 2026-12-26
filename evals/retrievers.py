@@ -3,9 +3,12 @@
 Every retriever takes a question and returns a ranked list of chunk indices
 (at most k), with the same near duplicate filter the live pipeline applies.
 
-* dense              core.retrieval.retrieve_chunks as the app runs it: the index on
-                     disk (contextual text when CONTEXTUAL_INDEX is on) and the
-                     header boost with stemmed matching
+* dense              as the app runs it: core.notes picks the admission the question
+                     is about, core.retrieval.retrieve_chunks ranks its passages
+                     (contextual index, stemmed header boost) and adds its short
+                     sections; a question the app would send back retrieves nothing
+* dense_unscoped     the previous default: the same ranking over every note, with no
+                     choice of patient and no short sections
 * dense_legacy       the behaviour before the evaluation work: plain chunk text
                      in the index and unstemmed header matching
 * dense_no_boost     the same code path with the header boost off
@@ -18,9 +21,10 @@ side by side; nothing here changes what the app does.
 """
 import re
 
-from core.retrieval import _is_near_duplicate, _word_set, retrieve_chunks
+from core.notes import NoteDirectory
+from core.retrieval import _is_near_duplicate, _word_set, retrieve_chunks, score_notes
 
-VARIANTS = ('dense', 'dense_legacy', 'dense_no_boost', 'bm25', 'hybrid_rrf', 'hybrid_rrf_rerank')
+VARIANTS = ('dense', 'dense_unscoped', 'dense_legacy', 'dense_no_boost', 'bm25', 'hybrid_rrf', 'hybrid_rrf_rerank')
 DEFAULT_VARIANT = 'dense'
 RRF_K = 60
 FUSION_DEPTH = 50
@@ -78,6 +82,26 @@ class DenseRetriever:
             k=k, header_boost=self.header_boost, note_filter=note, **self.options,
         )
         return [r['chunk_idx'] for r in results]
+
+
+class AppRetriever:
+    """Retrieval exactly as agent.graph does it for one question."""
+    supports_note_scope = True
+
+    def __init__(self, embed_model, index, corpus):
+        self.embed_model, self.index, self.corpus = embed_model, index, corpus
+        self.directory = NoteDirectory(corpus.chunks, corpus.provenance)
+
+    def retrieve(self, question, k=5, note=None):
+        source = (self.embed_model, self.index)
+        if note is None:
+            note = self.directory.choose(
+                question, lambda: score_notes(question, *source, self.corpus.main_provenance)).note_id
+        if note is None:
+            return []
+        return [r['chunk_idx'] for r in retrieve_chunks(
+            question, *source, self.corpus.main_chunks, self.corpus.main_provenance,
+            k=k, note_filter=note, short=self.corpus.short)]
 
 
 class BM25Retriever:
@@ -148,23 +172,23 @@ def plain_index(embed_model, corpus):
     saved = os.path.join(corpus.output_dir or '', PRE_CONTEXTUAL_INDEX)
     if corpus.output_dir and os.path.exists(saved):
         index = faiss.read_index(saved)
-        if index.ntotal == len(corpus.chunks):
+        if index.ntotal == len(corpus.main_chunks):
             return index
-    return _index_over(embed_model, corpus.chunks)
+    return _index_over(embed_model, corpus.main_chunks)
 
 
 def contextual_index(embed_model, corpus):
     """FAISS index over the contextual texts (core.chunking.contextual_texts),
     built in memory with the same embedding model as the live index."""
     from core.chunking import contextual_texts
-    return _index_over(embed_model, contextual_texts(corpus.chunks, corpus.provenance))
+    return _index_over(embed_model, contextual_texts(corpus.main_chunks, corpus.main_provenance))
 
 
 def build_retrievers(corpus, variants=VARIANTS, embed_model=None, index=None, cross_encoder=None):
     """Builds the requested variants over one corpus. Heavy models load only
     when a variant needs them."""
     needs_dense = any(v in variants for v in
-                      ('dense', 'dense_legacy', 'dense_no_boost', 'hybrid_rrf', 'hybrid_rrf_rerank'))
+                      ('dense', 'dense_unscoped', 'dense_legacy', 'dense_no_boost', 'hybrid_rrf', 'hybrid_rrf_rerank'))
     if needs_dense and (embed_model is None or index is None):
         import faiss
         from sentence_transformers import SentenceTransformer
@@ -174,14 +198,16 @@ def build_retrievers(corpus, variants=VARIANTS, embed_model=None, index=None, cr
         index = index or faiss.read_index(f'{corpus.output_dir}/faiss_index.index')
 
     built = {}
-    dense = DenseRetriever(embed_model, index, corpus.chunks, corpus.provenance) if needs_dense else None
-    bm25 = BM25Retriever(corpus.chunks) if any(v.startswith(('bm25', 'hybrid')) for v in variants) else None
+    dense = DenseRetriever(embed_model, index, corpus.main_chunks, corpus.main_provenance) if needs_dense else None
+    bm25 = BM25Retriever(corpus.main_chunks) if any(v.startswith(('bm25', 'hybrid')) for v in variants) else None
     for variant in variants:
         if variant == 'dense':
+            built[variant] = AppRetriever(embed_model, index, corpus)
+        elif variant == 'dense_unscoped':
             built[variant] = dense
         elif variant == 'dense_no_boost':
             built[variant] = DenseRetriever(
-                embed_model, index, corpus.chunks, corpus.provenance, header_boost=False)
+                embed_model, index, corpus.main_chunks, corpus.main_provenance, header_boost=False)
         elif variant == 'bm25':
             built[variant] = bm25
         elif variant == 'hybrid_rrf':
@@ -193,7 +219,7 @@ def build_retrievers(corpus, variants=VARIANTS, embed_model=None, index=None, cr
             built[variant] = RerankRetriever(HybridRRFRetriever(dense, bm25), cross_encoder)
         elif variant == 'dense_legacy':
             built[variant] = DenseRetriever(embed_model, plain_index(embed_model, corpus),
-                                            corpus.chunks, corpus.provenance, stem_headers=False)
+                                            corpus.main_chunks, corpus.main_provenance, stem_headers=False)
         else:
             raise ValueError(f'unknown retrieval variant {variant!r}')
     return built

@@ -75,6 +75,7 @@ def query_metrics(retrieved, gold):
         'recall@1': recall_at_k(retrieved, gold, 1),
         'recall@3': recall_at_k(retrieved, gold, 3),
         'recall@5': recall_at_k(retrieved, gold, 5),
+        'recall_shown': recall_at_k(retrieved, gold, len(retrieved)),
         'mrr': reciprocal_rank(retrieved, gold),
         'ndcg@5': ndcg_at_k(retrieved, gold, 5),
         'note_hit@5': note_hit_at_k(retrieved, gold, 5),

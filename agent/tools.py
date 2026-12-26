@@ -6,8 +6,15 @@ FDA-approved label text of a drug. Results are returned as-is from the label
 figures shown to a clinician are always traceable to the actual FDA source,
 not model-generated text.
 """
+import logging
+import re
+import time
+from urllib.parse import quote
+
 import requests
 import config
+
+log = logging.getLogger(__name__)
 
 OPENFDA_LABEL_URL = 'https://api.fda.gov/drug/label.json'
 
@@ -16,19 +23,21 @@ def _first(field_list):
     return field_list[0] if field_list else None
 
 
-def _query_openfda(field, drug_name, exact=False):
+def _query_openfda(field, drug_name, deadline, exact=False):
     field_query = f'openfda.{field}.exact' if exact else f'openfda.{field}'
     params = {
         'search': f'{field_query}:"{drug_name.upper() if exact else drug_name}"',
         'limit': 1,
     }
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        return None
     try:
-        resp = requests.get(OPENFDA_LABEL_URL, params=params, timeout=config.OPENFDA_TIMEOUT_SECONDS)
-    except requests.RequestException:
+        resp = requests.get(OPENFDA_LABEL_URL, params=params, timeout=remaining)
+        results = resp.json().get('results') if resp.status_code == 200 else None
+    except (requests.RequestException, ValueError) as exc:
+        log.warning('openFDA lookup failed: %s', type(exc).__name__)
         return None
-    if resp.status_code != 200:
-        return None
-    results = resp.json().get('results') or []
     return results[0] if results else None
 
 
@@ -45,19 +54,22 @@ def fda_label_tool(drug_name):
     -- callers must treat None as "not found", never fabricate an answer in
     its place.
     """
-    drug_name = drug_name.strip()
+    # Letters, digits, spaces, hyphens and apostrophes only, so a name can
+    # never close the quoted phrase and add search terms of its own.
+    drug_name = ' '.join(re.sub(r"[^A-Za-z0-9' -]", ' ', drug_name).split())
     if not drug_name:
         return None
+    deadline = time.monotonic() + config.OPENFDA_TIMEOUT_SECONDS
 
     fields = ('brand_name', 'generic_name', 'substance_name')
     record = None
     for field in fields:
-        record = _query_openfda(field, drug_name, exact=True)
+        record = _query_openfda(field, drug_name, deadline, exact=True)
         if record:
             break
     if not record:
         for field in fields:
-            record = _query_openfda(field, drug_name, exact=False)
+            record = _query_openfda(field, drug_name, deadline)
             if record:
                 break
 
@@ -73,5 +85,5 @@ def fda_label_tool(drug_name):
         'contraindications': _first(record.get('contraindications', [])),
         'warnings': _first(record.get('warnings') or record.get('warnings_and_cautions', [])),
         'source': 'openFDA Drug Label API',
-        'label_url': f'https://labels.fda.gov/?search={drug_name}',
+        'label_url': f'https://labels.fda.gov/?search={quote(drug_name)}',
     }

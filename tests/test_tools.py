@@ -50,6 +50,29 @@ def test_fda_label_tool_network_failure_returns_none():
     assert result is None
 
 
+def test_drug_name_cannot_add_search_terms():
+    with patch('agent.tools.requests.get', return_value=_fake_response([])) as get:
+        fda_label_tool('x" OR openfda.brand_name:"aspirin')
+    for call in get.call_args_list:
+        assert call.kwargs['params']['search'].count('"') == 2
+
+
+def test_lookup_stops_at_its_deadline(monkeypatch):
+    clock = iter([0, 1, 6, 11, 12, 13, 14])
+    monkeypatch.setattr('agent.tools.time.monotonic', lambda: next(clock))
+    monkeypatch.setattr('agent.tools.config.OPENFDA_TIMEOUT_SECONDS', 10)
+    with patch('agent.tools.requests.get', return_value=_fake_response([])) as get:
+        assert fda_label_tool('metformin') is None
+    assert [call.kwargs['timeout'] for call in get.call_args_list] == [9, 4]
+
+
+def test_unreadable_response_is_not_found():
+    broken = Mock(status_code=200)
+    broken.json.side_effect = ValueError('not json')
+    with patch('agent.tools.requests.get', return_value=broken):
+        assert fda_label_tool('metformin') is None
+
+
 def test_fda_label_tool_falls_back_to_non_exact_match():
     # First three calls (exact brand/generic/substance) return nothing;
     # the fourth (non-exact brand) finally matches.

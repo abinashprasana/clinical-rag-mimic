@@ -1,7 +1,6 @@
-"""Shared state schema for the LangGraph agent. One AgentState flows through
-every node in a turn; LangGraph's MemorySaver checkpoints it per session
-(thread_id), so `messages`/prior turns persist across a browser session but
-never to disk (see agent/graph.py)."""
+"""State of one agent turn. Built fresh by agent.graph.new_turn, so nothing
+from an earlier turn can show up in a later one; what a conversation does
+carry over is in agent.graph.Session."""
 from typing import TypedDict, Optional
 
 
@@ -14,29 +13,28 @@ class RetrievedChunk(TypedDict):
 
 
 class Reflection(TypedDict, total=False):
-    supported: bool
+    supported: Optional[bool]        # None: there was nothing to check
     unsupported_claims: list[str]
+    method: str
     structural_note: Optional[str]   # from the optional external structural check
     well_formed: Optional[bool]
 
 
 class AgentState(TypedDict, total=False):
-    session_id: str
-    messages: list[dict]                       # {role, content, ts}
     question: str
+    earlier_questions: list[str]               # the user's own words only, never answers
+    active_note: Optional[str]                 # admission the conversation is about
+    note_filter: Optional[str]                 # admission the caller asked for; overrides the wording
     route: Optional[str]                       # "retrieve" | "dosage" | "clarify" | "direct"
     drug_name: Optional[str]
+    note_id: Optional[str]                     # admission this answer comes from
     retrieved_chunks: list[RetrievedChunk]
     part_evidence: list                        # [(question part, chunks)] in hybrid answer mode
-    note_filter: Optional[str]                 # answer only from this admission's note (hadm_id)
     fda_result: Optional[dict]
     draft_answer: Optional[str]
     reflection: Optional[Reflection]
-    reflection_regenerated: bool                # true once one retry has been used
     final_answer: Optional[str]
     citations: list[dict]
     tool_used: Optional[str]                    # what respond_node reports to the UI
     needs_clarification: bool
     clarification_question: Optional[str]
-    step_count: int
-    error: Optional[str]

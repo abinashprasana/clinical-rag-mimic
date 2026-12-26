@@ -38,6 +38,16 @@ CONTEXTUAL_INDEX = _bool('CONTEXTUAL_INDEX', True)
 # boost, so "discharged" matches "Discharge". Chosen on the evaluation dev
 # split; see evals/tune_retrieval.py and the README Evaluation section.
 RETRIEVAL_STEM_HEADERS = _bool('RETRIEVAL_STEM_HEADERS', True)
+# Sections under core.chunking.MIN_CHUNK_WORDS live in their own small index;
+# up to this many are added to the DEFAULT_TOP_K passages.
+SHORT_SECTION_SLOTS = int(os.getenv('SHORT_SECTION_SLOTS', 2))
+# Cross encoder score at which a short section that beats every other sentence
+# is quoted as the answer. Chosen on the dev split, where no question was
+# wrongly answered from a short section at -4 or above.
+SHORT_SECTION_THRESHOLD = float(os.getenv('SHORT_SECTION_THRESHOLD', -4.0))
+# When a description fits several admissions, how much closer the best one has
+# to be than the next before it is used. Below this the agent asks.
+NOTE_MATCH_MARGIN = float(os.getenv('NOTE_MATCH_MARGIN', 0.01))
 OUTPUT_DIR = os.getenv('OUTPUT_DIR', 'outputs/')
 # Shown in the UI's "Dataset" field. Set to something like "Synthetic demo
 # notes (not real patient data)" when OUTPUT_DIR points at outputs_demo/ --
@@ -70,6 +80,9 @@ EXTRACTIVE_RERANKER = os.getenv('EXTRACTIVE_RERANKER', 'cross-encoder/ms-marco-M
 # Chosen in round 2 on the 100 original questions (results were identical
 # from -8 to -6); see evals/tune_round2.py.
 EXTRACTIVE_THRESHOLD = float(os.getenv('EXTRACTIVE_THRESHOLD', -7.0))
+# Cross encoder score a passage sentence needs before it is quoted in place of
+# a draft that failed the faithfulness check; below it the agent refuses.
+QUOTE_THRESHOLD = float(os.getenv('QUOTE_THRESHOLD', 0.0))
 ANSWERABILITY_JUDGE_MODEL = os.getenv('ANSWERABILITY_JUDGE_MODEL', 'google/flan-t5-large')
 EXTRACTIVE_TOP_CHUNKS = int(os.getenv('EXTRACTIVE_TOP_CHUNKS', 2))
 # flan-t5's encoder truncates at 512 tokens regardless of model size (base or
@@ -94,10 +107,22 @@ GEMINI_MODEL = os.getenv('GEMINI_MODEL', 'gemini-3.6-flash')
 ENABLE_EXTERNAL_REFLECTION = _bool('ENABLE_EXTERNAL_REFLECTION', False)
 # Gemini's API rejects a deadline below 10s outright, so this must stay >= 10.
 GEMINI_TIMEOUT_SECONDS = int(os.getenv('GEMINI_TIMEOUT_SECONDS', 12))
-MAX_AGENT_STEPS = int(os.getenv('MAX_AGENT_STEPS', 6))
+# Conversations remembered at once (last questions and current admission); the
+# least recently used is dropped.
+MAX_SESSIONS = int(os.getenv('MAX_SESSIONS', 500))
+
+# --- Public demo ---
+# Questions one address may ask per window, per running instance. This is a
+# backstop: Vercel can run several instances, so the real limit is a Vercel
+# firewall rule (see README, Public deployment).
+PUBLIC_RATE_LIMIT = int(os.getenv('PUBLIC_RATE_LIMIT', 20))
+PUBLIC_RATE_WINDOW_SECONDS = int(os.getenv('PUBLIC_RATE_WINDOW_SECONDS', 600))
+# Time for one public answer, inside vercel.json's 30 second maxDuration.
+PUBLIC_REQUEST_SECONDS = int(os.getenv('PUBLIC_REQUEST_SECONDS', 25))
 
 # --- Tools ---
-OPENFDA_TIMEOUT_SECONDS = int(os.getenv('OPENFDA_TIMEOUT_SECONDS', 8))
+# For the whole lookup, which can take several requests.
+OPENFDA_TIMEOUT_SECONDS = int(os.getenv('OPENFDA_TIMEOUT_SECONDS', 10))
 
 # --- Flask ---
 FLASK_SECRET_KEY = os.getenv('FLASK_SECRET_KEY', 'dev-insecure-change-me')

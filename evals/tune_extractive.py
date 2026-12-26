@@ -31,7 +31,7 @@ def main():
     questions = [q for q in select(load_questions(GOLDEN_FILES['demo']), split='dev')
                  if q['expected_behavior'] in ('answer', 'refuse')]
 
-    retrieved = {q['id']: [(part, retrieve_chunks(part, model, index, corpus.chunks, corpus.provenance,
+    retrieved = {q['id']: [(part, retrieve_chunks(part, model, index, corpus.main_chunks, corpus.main_provenance,
                                                    k=config.DEFAULT_TOP_K))
                            for part in decompose(q['question'])] for q in questions}
     rows = []

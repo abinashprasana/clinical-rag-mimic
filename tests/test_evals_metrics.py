@@ -68,6 +68,7 @@ def test_query_metrics_keys():
     m = query_metrics([X, A], {A})
     assert m == {
         'hit@5': 1.0, 'recall@1': 0.0, 'recall@3': 1.0, 'recall@5': 1.0,
+        'recall_shown': 1.0,
         'mrr': 0.5, 'ndcg@5': pytest.approx(1 / math.log2(3)), 'note_hit@5': 1.0,
     }
 

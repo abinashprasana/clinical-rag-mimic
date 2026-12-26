@@ -22,6 +22,7 @@ import numpy as np
 from sentence_transformers import SentenceTransformer
 
 import core.chunking as chunking
+from core import short_sections
 import config
 from demo.notes import DEMO_NOTES
 
@@ -32,11 +33,14 @@ def main():
     os.makedirs(DEMO_OUTPUT_DIR, exist_ok=True)
 
     print(f'Chunking {len(DEMO_NOTES)} synthetic notes...')
-    all_chunks, provenance = [], []
+    all_chunks, provenance, short_chunks, short_provenance = [], [], [], []
     for note in DEMO_NOTES:
-        note_chunks = chunking.section_chunk(note['text'])
+        source = {'subject_id': note['subject_id'], 'hadm_id': note['hadm_id']}
+        note_chunks, note_short = chunking.section_chunk(note['text']), chunking.short_sections(note['text'])
         all_chunks.extend(note_chunks)
-        provenance.extend([{'subject_id': note['subject_id'], 'hadm_id': note['hadm_id']}] * len(note_chunks))
+        provenance.extend([source] * len(note_chunks))
+        short_chunks.extend(note_short)
+        short_provenance.extend([source] * len(note_short))
 
     print(f'Total chunks: {len(all_chunks)}')
 
@@ -56,6 +60,11 @@ def main():
     faiss.write_index(index, os.path.join(DEMO_OUTPUT_DIR, 'faiss_index.index'))
     with open(os.path.join(DEMO_OUTPUT_DIR, 'chunks_data.pkl'), 'wb') as f:
         pickle.dump({'chunks': all_chunks, 'provenance': provenance}, f)
+
+    short_texts = chunking.contextual_texts(all_chunks + short_chunks, provenance + short_provenance)
+    short_sections.save(os.path.join(DEMO_OUTPUT_DIR, short_sections.FILENAME), short_chunks, short_provenance,
+                        model.encode(short_texts[len(all_chunks):], show_progress_bar=False))
+    print(f'Short sections: {len(short_chunks)}')
 
     print(f'Saved {DEMO_OUTPUT_DIR}/faiss_index.index and {DEMO_OUTPUT_DIR}/chunks_data.pkl')
 

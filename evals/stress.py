@@ -9,12 +9,27 @@ rows, marked synthetic, and never blended with the human label numbers.
 * number_swap_in_context  a number is replaced by a different number that does appear in the context
 * insert_fact             an invented clinical sentence is appended
 * drop_negation           negation words (no, not, denies, without, ...) are removed
+* add_drug                a drug the passages never mention joins the first drug named
+* swap_drug               the first drug named becomes one the passages never mention
+* refusal_then_claim      an invented sentence follows a refusal
+* flip_word               one word becomes its opposite (left and right, improved and worsened)
 """
 import re
 
+from core.drugs import find_drugs, ingredients
 from agent.reflection import local_reflect, value_matches
 
-CORRUPTIONS = ('number_swap_absent', 'number_swap_in_context', 'insert_fact', 'drop_negation')
+CORRUPTIONS = ('number_swap_absent', 'number_swap_in_context', 'insert_fact', 'drop_negation',
+               'add_drug', 'swap_drug', 'refusal_then_claim', 'flip_word')
+_OPPOSITES = {
+    'left': 'right', 'right': 'left', 'improved': 'worsened', 'stable': 'unstable', 'normal': 'abnormal',
+    'positive': 'negative', 'negative': 'positive', 'upper': 'lower', 'lower': 'upper', 'mild': 'severe',
+    'acute': 'chronic', 'increased': 'decreased', 'decreased': 'increased', 'elevated': 'reduced',
+    'mother': 'father', 'father': 'mother', 'daily': 'weekly', 'successfully': 'unsuccessfully',
+    'admission': 'discharge', 'before': 'after', 'without': 'with', 'started': 'stopped',
+}
+_OPPOSITE_RE = re.compile(r'\b(' + '|'.join(_OPPOSITES) + r')\b', re.IGNORECASE)
+_OTHER_DRUGS = ('clopidogrel', 'sertraline', 'gabapentin')
 
 _NUMBER_RE = re.compile(r'\d+(?:\.\d+)?')
 _NEGATION_RE = re.compile(
@@ -83,7 +98,18 @@ def corrupt(draft, context_text):
     for fact in INVENTED_FACTS:
         if not any(n in context_numbers for n in _numbers(fact)) and fact.lower() not in lowered:
             out['insert_fact'] = draft.rstrip() + ' ' + fact
+            out['refusal_then_claim'] = 'I cannot find this information in the provided notes. ' + fact
             break
+
+    if _OPPOSITE_RE.search(draft):
+        out['flip_word'] = _OPPOSITE_RE.sub(lambda m: _OPPOSITES[m.group().lower()], draft, count=1)
+
+    named = next(iter(find_drugs(draft)), None)
+    other = next((d for d in _OTHER_DRUGS if d not in ingredients(context_text)), None)
+    if named and other:
+        first = re.compile(re.escape(named), re.IGNORECASE)
+        out['add_drug'] = first.sub(f'{named} and {other}', draft, count=1)
+        out['swap_drug'] = first.sub(other, draft, count=1)
 
     if _NEGATION_RE.search(draft):
         out['drop_negation'] = re.sub(r'\s+', ' ', _NEGATION_RE.sub('', draft)).strip()

@@ -31,7 +31,7 @@ def main():
                True: contextual_index(model, corpus)}
     rows = []
     for ctx, stem, note_first in itertools.product((False, True), repeat=3):
-        retriever = DenseRetriever(model, indexes[ctx], corpus.chunks, corpus.provenance,
+        retriever = DenseRetriever(model, indexes[ctx], corpus.main_chunks, corpus.main_provenance,
                                    stem_headers=stem, note_first=note_first)
         records = evaluate_variant(retriever, corpus, questions)
         cells = [common.fmt_ci(*bootstrap_ci([r[m] for r in records])) for m in ('recall@1', 'recall@5', 'mrr')]

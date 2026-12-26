@@ -91,17 +91,41 @@ def information_need(question):
     return re.sub(r'\s+', ' ', need).strip(' ,') or question
 
 
+def _whole_section(chunk):
+    """A short section with its name, "Allergies: No known drug allergies.",
+    since the body alone often does not say what it is about."""
+    text = re.sub(r'^\[([^\]]+)\]\s*', r'\1: ', chunk['chunk_text'])
+    return text if text.endswith('.') else text + '.'
+
+
 def best_unit(question, chunks, reranker=None, top_chunks=None):
     """(score, unit, chunk) for the highest scoring unit in the first
-    top_chunks retrieved chunks (default config.EXTRACTIVE_TOP_CHUNKS), or None."""
+    top_chunks retrieved chunks (default config.EXTRACTIVE_TOP_CHUNKS) and in
+    every short section, or None."""
     top_chunks = config.EXTRACTIVE_TOP_CHUNKS if top_chunks is None else top_chunks
-    candidates = [(unit, chunk) for chunk in chunks[:top_chunks] for unit in answer_units(chunk['chunk_text'])]
+    full = [c for c in chunks if not c.get('short')][:top_chunks]
+    candidates = [(unit, chunk) for chunk in full for unit in answer_units(chunk['chunk_text'])]
+    candidates += [(_whole_section(chunk), chunk) for chunk in chunks if chunk.get('short')]
     if not candidates:
         return None
     need = information_need(question)
     scores = (reranker or get_reranker()).predict([(need, unit) for unit, _ in candidates])
     best = max(range(len(candidates)), key=lambda i: float(scores[i]))
     return float(scores[best]), candidates[best][0], candidates[best][1]
+
+
+def quoted_answer(part_evidence, threshold=None, reranker=None):
+    """The best verbatim unit for each part, or None unless every part has one
+    that scores at least config.QUOTE_THRESHOLD. Shown in place of a draft the
+    faithfulness check rejected."""
+    threshold = config.QUOTE_THRESHOLD if threshold is None else threshold
+    units = []
+    for part, chunks in part_evidence:
+        found = best_unit(part, chunks, reranker)
+        if not found or found[0] < threshold:
+            return None
+        units.append(found[1])
+    return ' '.join(dict.fromkeys(units)) or None
 
 
 def extractive_answer(parts_with_chunks, threshold=None, reranker=None):
@@ -118,11 +142,25 @@ def extractive_answer(parts_with_chunks, threshold=None, reranker=None):
     return ' '.join(u if u.endswith(('.', '!', '?')) else u + '.' for u in units)
 
 
+_BEFORE_ADMISSION = re.compile(
+    r'\b(?:before|prior to|on)\s+(?:the\s+)?(?:admission|coming|hospital)|\bhome (?:medication|med)s?\b', re.IGNORECASE)
+_TAKING = re.compile(r'\b(?:medic\w*|meds?|drugs?|dos(?:e|age)|taking|take|took)\b', re.IGNORECASE)
+
+
+def admission_medications(question, chunks):
+    """The "Medications on Admission" passage when the question asks what the
+    patient took before admission. Its wording is so close to the discharge
+    list that similarity alone often quotes the wrong one."""
+    if not (_BEFORE_ADMISSION.search(question) and _TAKING.search(question)) or 'discharge' in question.lower():
+        return None
+    return next((c for c in chunks if c['chunk_text'].lower().startswith('[medications on admission]')), None)
+
+
 def hybrid_answer(part_evidence, generator, judge=None, reranker=None, threshold=None):
     """Answer from [(part question, retrieved chunks)]. Returns (answer, refused).
     A part whose top ranked passage or best unit is a numbered list is
-    answered with that list verbatim; any other part is answered by the
-    generator from its passages.
+    answered with that list verbatim, and one best answered by a short section
+    with that section; any other part is answered by the generator.
     The whole question is refused only when the judge says no to every part
     and no part's best unit reaches the threshold."""
     from core.generation import generate_answer, get_judge, is_answerable
@@ -132,16 +170,29 @@ def hybrid_answer(part_evidence, generator, judge=None, reranker=None, threshold
     for part, chunks in part_evidence:
         if not chunks:
             continue
+        before_admission = admission_medications(part, chunks)
+        if before_admission:
+            texts.append(_whole_section(before_admission))
+            judged_answerable.append(True)
+            best_scores.append(0.0)
+            continue
+        top_body = _HEADER.sub('', chunks[0]['chunk_text']).strip()
         found = best_unit(part, chunks, reranker)
+        quote_short = bool(found and found[2].get('short'))
+        if quote_short:
+            # Read first, or the generator's short input would cut it off.
+            chunks = [found[2]] + [c for c in chunks if c is not found[2]]
         best_scores.append(found[0] if found else float('-inf'))
         judged_answerable.append(is_answerable(part, chunks, judge))
-        top_body = _HEADER.sub('', chunks[0]['chunk_text']).strip()
         if is_list_unit(top_body):
             # The top ranked passage is a list (retrieval MRR is about 0.85
             # on the test split): quote it whole.
             texts.append(top_body if top_body.endswith('.') else top_body + '.')
         elif found and is_list_unit(found[1]):
             texts.append(found[1] if found[1].endswith('.') else found[1] + '.')
+        elif quote_short and found[0] >= config.SHORT_SECTION_THRESHOLD:
+            # The best evidence is a section of a few words: quote it whole.
+            texts.append(found[1])
         else:
             texts.append(generate_answer(part, chunks[:config.GENERATION_TOP_K], generator)[0])
     if not texts or (not any(judged_answerable) and max(best_scores) < threshold):

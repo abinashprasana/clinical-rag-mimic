@@ -1,32 +1,28 @@
 """Retrieval-augmented runtime for the public Vercel demo, backed by Gemini's
 free-tier API instead of locally-loaded models.
 
-The full local application uses SentenceTransformers, FAISS, FLAN-T5, and
-LangGraph running in-process. Those specific packages are excluded from the
-public serverless deployment because their combined size and model weights
-exceed Vercel's function size limit -- not because retrieval-augmented
-generation itself can't run there. Vercel functions can make outbound HTTP
-calls just fine, so this module gets the same two model calls (embed the
-question, generate the answer) from Gemini's hosted API instead of loading
-the models in-process, keeping the deployed function small while still doing
-real retrieval against the same 101 synthetic chunks
-(outputs_demo/chunks_data.pkl, outputs_demo/gemini_chunk_embeddings.pkl) the
-local pipeline uses, and running the answer through the same local
-faithfulness check (agent.reflection.local_reflect) the local pipeline uses.
+The local application's packages and model weights exceed Vercel's function
+size limit, so this module gets the same two model calls (embed the question,
+write the answer) from Gemini. Everything else is shared with the local
+pipeline: the 101 synthetic chunks and 59 short sections, the choice of one
+patient per answer (core.notes), the split between recorded doses and drug
+label questions (core.questions) and the faithfulness check
+(agent.reflection).
 
-If GEMINI_API_KEY isn't configured, or any Gemini call fails for any reason
-(quota, network, timeout), this module falls back to a fully offline,
-deterministic keyword-matching method that never leaves the process -- the
-app stays functional either way, just cruder without a key, mirroring how
-agent/llm.py already handles a missing key for routing/reflection.
+It has no FDA label lookup: a general dosing question gets a fixed notice.
+
+Without GEMINI_API_KEY, or when a Gemini call fails, it answers by keyword
+matching inside the same patient's note and quotes the passage. The result
+then carries degraded=True, and the failure is logged by type only.
 """
 
 from __future__ import annotations
 
 from functools import lru_cache
+import logging
 import pickle
 import re
-from typing import Iterable
+import time
 
 import numpy as np
 from google import genai
@@ -34,11 +30,17 @@ from google.genai import types
 
 import config
 from agent.reflection import local_reflect
-from demo.notes import DEMO_NOTES
+from core import short_sections
+from core.notes import NoteDirectory, ask_which_patient, stem
+from core.questions import asks_about_drug_label
+
+log = logging.getLogger(__name__)
 
 EMBEDDING_MODEL = 'models/gemini-embedding-001'
 EMBEDDINGS_PATH = 'outputs_demo/gemini_chunk_embeddings.pkl'
-_TIMEOUT_MS = config.GEMINI_TIMEOUT_SECONDS * 1000
+SHORT_EMBEDDINGS_PATH = 'outputs_demo/gemini_short_sections.pkl'
+# Gemini rejects a deadline under 10 seconds, so no call starts with less left.
+MIN_CALL_SECONDS = 10
 
 # Deliberately NOT config.GEMINI_MODEL: that setting (gemini-3.6-flash by
 # default) is tuned for the local app's own low-volume routing/reflection
@@ -66,8 +68,8 @@ PUBLIC_DATASET_LABEL = (
 )
 PUBLIC_GENERATOR_LABEL = f"{PUBLIC_GENERATION_MODEL.removeprefix('models/')} (retrieval-augmented, local fallback)"
 
-# Measured by scripts/evaluate_public_demo.py against the same 10-question
-# keyword-hit set evaluate_demo.py uses, run directly against this module's
+# Measured by demo/evaluate_public.py against the same 10-question
+# keyword-hit set demo/evaluate.py uses, run directly against this module's
 # run_turn() with GEMINI_API_KEY set, so this reflects the real
 # retrieval-augmented (Gemini embeddings + generation, header-boosted
 # retrieval, local faithfulness check) path, not just the offline fallback.
@@ -93,7 +95,7 @@ _STOPWORDS = {
 
 _INTENT_SECTIONS = (
     (("diagnos", "problem"), ("Discharge Diagnosis",)),
-    (("medication", "medicine", "prescrib", "drug"),
+    (("medication", "medicine", "prescrib", "drug", "dose", "dosage", "taking"),
      ("Discharge Medications", "Medications on Admission")),
     (("follow", "appointment", "recheck"), ("Followup Instructions",)),
     (("disposition", "discharged to", "facility"), ("Discharge Disposition",)),
@@ -103,25 +105,46 @@ _INTENT_SECTIONS = (
      ("Pertinent Results",)),
     (("vital", "exam", "oxygen", "temperature", "blood pressure"),
      ("Physical Exam",)),
-    (("history", "medical history"), ("Past Medical History",)),
+    (("medical history", "past history", "chronic", "conditions"), ("Past Medical History",)),
+    (("family", "relative", "mother", "father", "parent"), ("Family History",)),
+    (("social", "smok", "tobacco", "alcohol", "drink", "live with"), ("Social History",)),
     (("complaint", "presented", "presentation"),
      ("Chief Complaint", "History of Present Illness")),
     (("course", "hospital stay", "treated"), ("Brief Hospital Course",)),
     (("instruction", "return", "warning"), ("Discharge Instructions",)),
 )
 
-_DOSING_ADVICE_TERMS = (
-    "dose", "dosage", "how much", "how often should", "safe amount",
-    "recommend a medication", "what should i take",
-)
+_HEADER_RE = re.compile(r"^\[([^\]]+)\]\s*")
 
 
 def _tokens(value: str) -> set[str]:
     return {
-        token
-        for token in re.findall(r"[a-z0-9]+", value.lower())
+        stem(token)
+        for token in re.findall(r"[a-z0-9]+", value.lower().replace('followup', 'follow up'))
         if len(token) > 2 and token not in _STOPWORDS
     }
+
+
+def _section(chunk_text: str) -> str:
+    match = _HEADER_RE.match(chunk_text)
+    return match.group(1) if match else ''
+
+
+@lru_cache(maxsize=1)
+def _passages() -> list[dict]:
+    """Every passage of the ten notes, numbered as in the local index."""
+    passages = []
+    for path, short in (('outputs_demo/chunks_data.pkl', False), (f'outputs_demo/{short_sections.FILENAME}', True)):
+        with open(path, 'rb') as f:
+            data = pickle.load(f)
+        for chunk, source in zip(data['chunks'], data['provenance']):
+            passages.append({**source, 'chunk_idx': len(passages), 'chunk_text': chunk, 'short': short})
+    return passages
+
+
+@lru_cache(maxsize=1)
+def _directory() -> NoteDirectory:
+    return NoteDirectory([p['chunk_text'] for p in _passages()], _passages())
 
 
 def _matching_sections(question: str) -> set[str]:
@@ -133,111 +156,57 @@ def _matching_sections(question: str) -> set[str]:
     return matches
 
 
-def _split_sections(note_text: str) -> Iterable[tuple[str, str]]:
-    heading = None
-    body: list[str] = []
-
-    for raw_line in note_text.splitlines():
-        line = raw_line.strip()
-        if not line:
-            continue
-        if line.endswith(":") and len(line) <= 80:
-            if heading is not None and body:
-                yield heading, " ".join(body)
-            heading = line[:-1]
-            body = []
-        elif heading is not None:
-            body.append(line)
-
-    if heading is not None and body:
-        yield heading, " ".join(body)
+def _keyword_scores(question: str) -> list[float]:
+    """One score from 0 to 1 per passage, for when Gemini is unavailable."""
+    asked, requested = _tokens(question), _matching_sections(question)
+    scores = []
+    for passage in _passages():
+        section = _section(passage['chunk_text'])
+        score = 2.0 * len(asked & _tokens(passage['chunk_text'])) + 3.0 * len(asked & _tokens(section))
+        score += 12.0 * (section in requested)
+        scores.append(score / (score + 12.0))
+    return scores
 
 
-@lru_cache(maxsize=1)
-def _corpus() -> tuple[dict, ...]:
-    chunks = []
-    chunk_index = 0
-    for note in DEMO_NOTES:
-        for heading, body in _split_sections(note["text"]):
-            chunk_text = f"{heading}: {body}"
-            chunks.append({
-                "subject_id": note["subject_id"],
-                "hadm_id": note["hadm_id"],
-                "chunk_idx": chunk_index,
-                "section": heading,
-                "chunk_text": chunk_text,
-                "tokens": _tokens(chunk_text),
-            })
-            chunk_index += 1
-    return tuple(chunks)
+def _by_note(scores) -> dict[str, float]:
+    best: dict[str, float] = {}
+    for passage, score in zip(_passages(), scores):
+        note_id = str(passage['hadm_id'])
+        best[note_id] = max(best.get(note_id, -1.0), float(score))
+    return best
 
 
-def _score_chunk(question: str, question_tokens: set[str], requested: set[str], chunk: dict) -> float:
-    overlap = len(question_tokens & chunk["tokens"])
-    score = float(overlap * 2)
-    if requested and chunk["section"] in requested:
-        score += 12.0
+def _top_passages(question: str, scores, note_id: str) -> list[dict]:
+    """The best passages of one note, then up to SHORT_SECTION_SLOTS of its
+    short sections, ranked by score plus the header boost core/retrieval.py
+    also uses. The reported score is the plain one."""
+    asked = _tokens(question)
 
-    lowered = question.lower()
-    if str(chunk["subject_id"]) in lowered:
-        score += 30.0
-    if str(chunk["hadm_id"]) in lowered:
-        score += 30.0
+    def rank(passage):
+        header = _tokens(_section(passage['chunk_text']))
+        boost = 0.15 * len(header & asked) / len(header) if header else 0.0
+        return -(float(scores[passage['chunk_idx']]) + boost)
 
-    section_tokens = _tokens(chunk["section"])
-    score += len(question_tokens & section_tokens) * 3.0
-    return score
-
-
-def _select_evidence(question: str, limit: int = 5) -> list[dict]:
-    question_tokens = _tokens(question)
-    requested = _matching_sections(question)
-    ranked = []
-
-    for chunk in _corpus():
-        score = _score_chunk(question, question_tokens, requested, chunk)
-        if score > 0:
-            ranked.append((score, chunk))
-
-    ranked.sort(
-        key=lambda item: (
-            -item[0], item[1]["subject_id"], item[1]["chunk_idx"]
-        )
-    )
-
-    selected = []
-    seen_notes = set()
-    for score, chunk in ranked:
-        note_key = (chunk["subject_id"], chunk["hadm_id"])
-        if note_key in seen_notes and len(selected) < min(3, limit):
-            continue
-        seen_notes.add(note_key)
-        selected.append({
-            "subject_id": chunk["subject_id"],
-            "hadm_id": chunk["hadm_id"],
-            "chunk_idx": chunk["chunk_idx"],
-            "score": round(score / (score + 12.0), 4),
-            "chunk_text": chunk["chunk_text"],
-            "section": chunk["section"],
-        })
-        if len(selected) == limit:
-            break
-    return selected
+    in_note = sorted((p for p in _passages() if str(p['hadm_id']) == note_id), key=rank)
+    chosen = ([p for p in in_note if not p['short']][:config.DEFAULT_TOP_K]
+              + [p for p in in_note if p['short']][:config.SHORT_SECTION_SLOTS])
+    return [{'subject_id': p['subject_id'], 'hadm_id': p['hadm_id'], 'chunk_idx': p['chunk_idx'],
+             'score': round(float(scores[p['chunk_idx']]), 4), 'chunk_text': p['chunk_text']} for p in chosen]
 
 
-def _answer_from_evidence(evidence: list[dict]) -> str:
-    """Verbatim fallback shared by both the offline keyword path and the
-    Gemini path's failed-generation fallback. The keyword path's evidence
-    dicts include an explicit 'section' key; the Gemini path's don't, so the
-    section name is derived from the chunk's own "Header: body" text either
-    way -- this must work for both, not assume the keyword-only shape."""
-    primary = evidence[0]
-    header, _, body = primary["chunk_text"].partition(":")
-    section = primary.get("section", header.strip())
+def _quote(question: str, evidence: list[dict]) -> str:
+    """The passage that best matches the question's words, as written."""
+    asked, requested = _tokens(question), _matching_sections(question)
+
+    def fit(passage):
+        section = _section(passage['chunk_text'])
+        return 12 * (section in requested) + 3 * len(asked & _tokens(section)) \
+            + 2 * len(asked & _tokens(passage['chunk_text']))
+
+    best = max(evidence, key=fit)
     return (
-        "In the highest-matching fabricated demo record "
-        f"(subject {primary['subject_id']}, admission {primary['hadm_id']}), "
-        f"the documented {section.lower()} is: {body.strip()}"
+        f"From the fabricated demo record (subject {best['subject_id']}, admission {best['hadm_id']}), "
+        f"{_section(best['chunk_text'])}: {_HEADER_RE.sub('', best['chunk_text']).strip()}"
     )
 
 
@@ -258,69 +227,45 @@ def get_client():
 
 
 @lru_cache(maxsize=1)
-def _semantic_corpus():
-    """Loads the precomputed Gemini embeddings for the synthetic chunks (see
-    scripts/build_demo_gemini_embeddings.py). Raises if the file is missing
-    -- callers must catch that alongside network errors, since a missing
-    file is exactly as much reason to fall back as a failed API call."""
+def _vectors():
+    """Gemini embeddings in the order of _passages(). Raises when a file is
+    missing or out of step, which callers treat like a failed call."""
     with open(EMBEDDINGS_PATH, 'rb') as f:
-        data = pickle.load(f)
-    return data['chunks'], data['provenance'], data['embeddings']
+        main = pickle.load(f)
+    with open(SHORT_EMBEDDINGS_PATH, 'rb') as f:
+        short = pickle.load(f)
+    if main['chunks'] + short['chunks'] != [p['chunk_text'] for p in _passages()]:
+        raise ValueError('Gemini embeddings do not match the index; run python -m demo.build_gemini_embeddings')
+    return np.vstack([main['embeddings'], short['vectors']])
 
 
-_HEADER_RE = re.compile(r"^\[([^\]]+)\]")
+def _http_options(deadline: float):
+    """Options for one Gemini call, or None when too little time is left."""
+    remaining = deadline - time.monotonic()
+    if remaining < MIN_CALL_SECONDS:
+        return None
+    seconds = min(remaining, max(config.GEMINI_TIMEOUT_SECONDS, MIN_CALL_SECONDS))
+    return types.HttpOptions(timeout=int(seconds * 1000), retry_options=types.HttpRetryOptions(attempts=1))
 
 
-def _header_boost(chunk_text: str, question_tokens: set[str], weight: float = 0.15) -> float:
-    """Same technique retrieval.py's _header_boost uses for the real FAISS
-    pipeline: pure cosine similarity on this small, repetitive-structure
-    corpus can rank a near-topic section (e.g. "Discharge Condition") above
-    the actually-asked-about one (e.g. "Discharge Diagnosis") since both
-    embed similarly as short clinical-outcome phrases. Rewarding a chunk
-    whose own header lexically matches the question corrects that without
-    another model call."""
-    match = _HEADER_RE.match(chunk_text)
-    if not match:
-        return 0.0
-    header_tokens = _tokens(match.group(1))
-    if not header_tokens:
-        return 0.0
-    return weight * (len(header_tokens & question_tokens) / len(header_tokens))
-
-
-def _semantic_retrieve(client, question: str, k: int = 5) -> list[dict] | None:
-    """Real retrieval: embeds the question via Gemini, cosine-matches
-    against the precomputed chunk embeddings, re-ranked by the same
-    header-relevance boost the local pipeline uses. Returns None (not an
-    empty list) on any failure so callers can distinguish "found nothing"
-    from "couldn't even try"."""
+def _semantic_scores(client, question: str, deadline: float):
+    """Cosine similarity of the question to every passage, or None on any
+    failure."""
     try:
-        chunks, provenance, embeddings = _semantic_corpus()
-        resp = client.models.embed_content(model=EMBEDDING_MODEL, contents=[question])
-        query_vec = np.array(resp.embeddings[0].values, dtype='float32')
-        query_vec /= max(np.linalg.norm(query_vec), 1e-9)
-        cosine_scores = embeddings @ query_vec
-        question_tokens = _tokens(question)
-        boosted = np.array([
-            cosine_scores[i] + _header_boost(chunks[i], question_tokens)
-            for i in range(len(chunks))
-        ])
-        top_idx = np.argsort(-boosted)[:k]
-        return [
-            {
-                'subject_id': provenance[i]['subject_id'],
-                'hadm_id': provenance[i]['hadm_id'],
-                'chunk_idx': int(i),
-                'score': round(float(cosine_scores[i]), 4),
-                'chunk_text': chunks[i],
-            }
-            for i in top_idx
-        ]
-    except Exception:
+        options = _http_options(deadline)
+        if options is None:
+            return None
+        resp = client.models.embed_content(
+            model=EMBEDDING_MODEL, contents=[question], config=types.EmbedContentConfig(http_options=options))
+        query = np.array(resp.embeddings[0].values, dtype='float32')
+        return _vectors() @ (query / max(np.linalg.norm(query), 1e-9))
+    except Exception as exc:
+        log.warning('Gemini embedding failed: %s', type(exc).__name__)
         return None
 
 
-def _generate_with_gemini(client, question: str, evidence: list[dict], strict: bool = False) -> str | None:
+def _generate_with_gemini(client, question: str, evidence: list[dict], deadline: float,
+                          strict: bool = False) -> str | None:
     context = '\n\n'.join(f'[Passage {i + 1}]\n{item["chunk_text"]}' for i, item in enumerate(evidence))
     prompt = f'Context:\n{context}\n\nQuestion: {question}'
     if strict:
@@ -328,128 +273,112 @@ def _generate_with_gemini(client, question: str, evidence: list[dict], strict: b
             '\n\nYour previous answer included claims not directly supported by the '
             'context above. Answer again using ONLY facts stated verbatim in the context.'
         )
+    options = _http_options(deadline)
+    if options is None:
+        return None
     try:
         resp = client.models.generate_content(
             model=PUBLIC_GENERATION_MODEL,
             contents=prompt,
             config=types.GenerateContentConfig(
                 system_instruction=GENERATION_SYSTEM_PROMPT,
-                http_options=types.HttpOptions(timeout=_TIMEOUT_MS),
+                http_options=options,
             ),
         )
         return resp.text.strip() if resp.text else None
-    except Exception:
+    except Exception as exc:
+        log.warning('Gemini generation failed: %s', type(exc).__name__)
         return None
 
 
-def _gemini_turn(client, question: str) -> dict | None:
-    """Attempts the full retrieve-then-generate path via Gemini. Returns None
-    on any failure at any step so run_turn can fall back to the fully
-    offline path without a partial/inconsistent result."""
-    evidence = _semantic_retrieve(client, question)
-    if not evidence:
-        return None
-
-    draft = _generate_with_gemini(client, question, evidence)
-    if not draft:
-        return None
-
-    reflection = local_reflect(draft, evidence)
-    if not reflection['supported']:
-        retry_draft = _generate_with_gemini(client, question, evidence, strict=True)
-        if retry_draft:
-            retry_reflection = local_reflect(retry_draft, evidence)
-            if retry_reflection['supported']:
-                draft, reflection = retry_draft, retry_reflection
-
-    if not reflection['supported']:
-        # Never publish a generated claim that failed its own faithfulness
-        # check -- fall back to a verbatim quote from the same real
-        # semantic-retrieval evidence instead of a possibly-fabricated draft.
-        return {
-            'final_answer': _answer_from_evidence(evidence),
-            'route': 'retrieve',
-            'tool_used': f'Retrieved {len(evidence)} passages via Gemini embeddings (generation unsupported, quoted directly)',
-            'citations': evidence,
-            'reflection': {'supported': True, 'unsupported_claims': [], 'method': 'verbatim fallback after failed generation'},
-            'needs_clarification': False,
-            'fda_result': None,
-        }
-
+def _result(answer, route, tool_used, citations=(), reflection=None, note_id=None, clarify=False, degraded=False):
+    """The response contract of the local agent graph."""
     return {
-        'final_answer': draft,
-        'route': 'retrieve',
-        'tool_used': f'Retrieved {len(evidence)} passages via Gemini embeddings, generated by {PUBLIC_GENERATION_MODEL.removeprefix("models/")}',
-        'citations': evidence,
-        'reflection': {**reflection, 'method': 'local content-word overlap check on Gemini draft'},
-        'needs_clarification': False,
+        'final_answer': answer,
+        'route': route,
+        'tool_used': tool_used,
+        'citations': list(citations),
+        'reflection': reflection,
+        'needs_clarification': clarify,
         'fda_result': None,
+        'note_id': note_id,
+        'degraded': degraded,
     }
 
 
-def run_turn(question: str, thread_id: str | None = None) -> dict:
+def _quoted(question, evidence, tool_used, note_id, degraded):
+    return _result(_quote(question, evidence), 'retrieve', tool_used, evidence,
+                   {'supported': True, 'unsupported_claims': [], 'method': 'quoted from the note'},
+                   note_id=note_id, degraded=degraded)
+
+
+def _written_answer(client, question, evidence, deadline):
+    """(answer, reflection) from Gemini once it passes the faithfulness check,
+    with one stricter attempt. (None, None) when no attempt passes and
+    (None, 'failed') when Gemini gave nothing to check."""
+    checked = False
+    for strict in (False, True):
+        draft = _generate_with_gemini(client, question, evidence, deadline, strict=strict)
+        if draft:
+            checked = True
+            reflection = local_reflect(draft, evidence)
+            if reflection['supported']:
+                return draft, reflection
+        elif not strict:
+            break
+    return None, None if checked else 'failed'
+
+
+def run_turn(question: str, thread_id: str | None = None, note_id: str | None = None) -> dict:
     """Return the same response contract as the full agent graph.
 
     ``thread_id`` is accepted for API compatibility, but this public runtime
     is intentionally stateless so it behaves consistently across serverless
-    instances.
+    instances. A follow-up therefore has to name the patient again, or pass
+    ``note_id``.
     """
     del thread_id
-    normalized = question.strip()
-    lowered = normalized.lower()
+    deadline = time.monotonic() + config.PUBLIC_REQUEST_SECONDS
+    question = question.strip()
 
-    if any(term in lowered for term in _DOSING_ADVICE_TERMS):
-        return {
-            "final_answer": (
-                "This public demo does not provide prescribing or dosing advice. "
-                "It can quote medications documented in its fabricated records; "
-                "use an official drug label and a qualified clinician for dosing decisions."
-            ),
-            "route": "direct",
-            "tool_used": "Public-demo safety boundary",
-            "citations": [],
-            "reflection": {"supported": True, "unsupported_claims": []},
-            "needs_clarification": False,
-            "fda_result": None,
-        }
+    if asks_about_drug_label(question):
+        return _result(
+            "This public demo does not provide prescribing or dosing advice. "
+            "It can quote medications documented in its fabricated records; "
+            "use an official drug label and a qualified clinician for dosing decisions.",
+            'direct', 'Public-demo safety boundary')
 
     client = get_client()
-    if client is not None:
-        result = _gemini_turn(client, normalized)
-        if result is not None:
-            return result
+    scores = None
 
-    evidence = _select_evidence(normalized)
-    if not evidence:
-        return {
-            "final_answer": (
-                "I could not match that question to the fabricated demo records. "
-                "Try asking about a discharge diagnosis, medication, condition, "
-                "disposition, allergy, lab result, or follow-up instruction."
-            ),
-            "route": "clarify",
-            "tool_used": "Synthetic demo clarification",
-            "citations": [],
-            "reflection": None,
-            "needs_clarification": True,
-            "fda_result": None,
-        }
+    def similarity():
+        nonlocal scores
+        if client is not None and scores is None:
+            scores = _semantic_scores(client, question, deadline)
+        return _by_note(_keyword_scores(question) if scores is None else scores)
 
-    return {
-        "final_answer": _answer_from_evidence(evidence),
-        "route": "retrieve",
-        "tool_used": f"Retrieved {len(evidence)} fabricated evidence passages (offline keyword fallback)",
-        "citations": [
-            {key: item[key] for key in (
-                "subject_id", "hadm_id", "chunk_idx", "score", "chunk_text"
-            )}
-            for item in evidence
-        ],
-        "reflection": {
-            "supported": True,
-            "unsupported_claims": [],
-            "method": "deterministic extractive response (offline fallback, no Gemini call)",
-        },
-        "needs_clarification": False,
-        "fda_result": None,
-    }
+    if note_id is None:
+        choice = _directory().choose(question, similarity)
+        if choice.problem:
+            return _result(ask_which_patient(choice.problem), 'clarify', 'Clarification requested', clarify=True)
+        note_id = choice.note_id
+    elif note_id not in _directory():
+        return _result(ask_which_patient('unknown'), 'clarify', 'Clarification requested', clarify=True)
+
+    if client is not None and scores is None:
+        scores = _semantic_scores(client, question, deadline)
+    if scores is None:
+        evidence = _top_passages(question, _keyword_scores(question), note_id)
+        return _quoted(question, evidence, f'Retrieved {len(evidence)} fabricated evidence passages '
+                                           '(offline keyword fallback)', note_id, degraded=True)
+
+    evidence = _top_passages(question, scores, note_id)
+    found = f'Retrieved {len(evidence)} passages via Gemini embeddings'
+    answer, reflection = _written_answer(client, question, evidence, deadline)
+    if answer:
+        return _result(answer, 'retrieve', f'{found}, generated by {PUBLIC_GENERATION_MODEL.removeprefix("models/")}',
+                       evidence, {**reflection, 'method': 'local faithfulness check on Gemini draft'}, note_id)
+    # Never publish a draft that failed the check: quote the note instead.
+    failed = reflection == 'failed'
+    reason = 'generation unavailable' if failed else 'generation unsupported'
+    return _quoted(question, evidence, f'{found} ({reason}, quoted directly)', note_id, degraded=failed)

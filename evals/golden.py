@@ -34,8 +34,8 @@ CATEGORIES = {
     'ambiguous': 'clarify',
 }
 DEMO_TARGET_COUNTS = {
-    'single_fact': 24, 'medication_list': 16, 'multi_section': 12, 'negation': 12,
-    'unanswerable': 16, 'fda_dosage': 8, 'ambiguous': 6, 'discharge_followup': 6,
+    'single_fact': 25, 'medication_list': 16, 'multi_section': 12, 'negation': 12,
+    'unanswerable': 15, 'fda_dosage': 8, 'ambiguous': 6, 'discharge_followup': 6,
 }
 FIELDS = {
     'id': str, 'category': str, 'question': str, 'expected_behavior': str,

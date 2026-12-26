@@ -40,14 +40,38 @@ def test_explicit_refusal_is_always_supported():
     assert result['supported'] is True
 
 
-def test_no_retrieved_chunks_skips_check():
-    result = local_reflect('Some direct-response answer with no retrieval.', [])
-    assert result['supported'] is True
+def test_nothing_to_check_is_not_reported_as_supported():
+    assert local_reflect('Take 5000 mg hourly.', [])['supported'] is None
+    assert local_reflect('', CHUNKS)['supported'] is None
 
 
-def test_empty_answer_is_supported_trivially():
-    result = local_reflect('', CHUNKS)
-    assert result['supported'] is True
+def test_refusal_does_not_excuse_the_claim_next_to_it():
+    answer = 'I cannot find this information in the provided notes. However the patient takes morphine 500 mg.'
+    result = local_reflect(answer, CHUNKS)
+    assert result['supported'] is False
+    assert result['unsupported_claims'] == ['However the patient takes morphine 500 mg.']
+
+
+def test_drug_missing_from_the_passages_is_caught():
+    note = ['[Discharge Medications] 1. Furosemide 40 mg PO daily 2. Lisinopril 10 mg PO daily']
+    assert local_reflect('Discharged on furosemide and warfarin daily.', note)['supported'] is False
+    assert local_reflect('Discharged on furosemide and lisinopril daily.', note)['supported'] is True
+    assert local_reflect('Discharged on Lasix 40 mg daily.', note)['supported'] is True   # a brand of furosemide
+
+
+def test_side_or_trend_cannot_be_reversed():
+    note = ['[Discharge Diagnosis] Cellulitis of the left leg, improved on antibiotics.']
+    assert local_reflect('Cellulitis of the left leg improved.', note)['supported'] is True
+    assert local_reflect('Cellulitis of the right leg improved.', note)['supported'] is False
+    assert local_reflect('Cellulitis of the left leg worsened.', note)['supported'] is False
+
+
+def test_facts_from_two_patients_do_not_support_one_claim():
+    chunks = [{'chunk_text': '[Discharge Medications] 1. Furosemide 40 mg PO daily', 'hadm_id': 1},
+              {'chunk_text': '[Discharge Diagnosis] Acute ischemic stroke', 'hadm_id': 2}]
+    joined = 'The patient with acute ischemic stroke was discharged on furosemide 40 mg daily.'
+    assert local_reflect(joined, chunks)['supported'] is False
+    assert local_reflect('Discharged on furosemide 40 mg daily.', chunks)['supported'] is True
 
 
 # Fabricated passages for the rules added after the stress test.

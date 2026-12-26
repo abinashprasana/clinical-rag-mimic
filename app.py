@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import secrets
 import uuid
 
@@ -7,6 +8,8 @@ from flask import Flask, jsonify, render_template, request, session
 from werkzeug.exceptions import HTTPException
 
 import config
+from core import short_sections
+from core.rate_limit import RateLimiter
 
 
 PUBLIC_RUNTIME = 'vercel-demo'
@@ -26,6 +29,7 @@ run_turn = None
 ERROR_MESSAGES = {
     'INVALID_QUESTION': 'Please enter a valid clinical question.',
     'REQUEST_FAILED': 'We could not complete this request. Please try again.',
+    'RATE_LIMITED': 'Too many questions in a short time. Please wait a few minutes and try again.',
     'INTERNAL_ERROR': 'An unexpected error occurred. Please try again.',
 }
 
@@ -72,6 +76,7 @@ def _initialize_runtime(runtime):
             'accuracy_pct': PUBLIC_ACCURACY_PCT,
             'accuracy_label': PUBLIC_ACCURACY_LABEL,
             'public_demo': True,
+            'external_ai': lambda: bool(config.GEMINI_API_KEY),
         }
 
     if runtime != LOCAL_RUNTIME:
@@ -82,18 +87,21 @@ def _initialize_runtime(runtime):
     model = SentenceTransformer(config.EMBEDDING_MODEL)
     index_loaded, chunks_loaded, provenance_loaded = load_index(config.OUTPUT_DIR)
     generator = load_generator()
-    get_graph(model, index_loaded, chunks_loaded, provenance_loaded, generator)
+    short = short_sections.load(os.path.join(config.OUTPUT_DIR, short_sections.FILENAME), len(chunks_loaded))
+    get_graph(model, index_loaded, chunks_loaded, provenance_loaded, generator, short)
+    from agent.llm import enabled as gemini_enabled
     print('Local application ready to serve requests.')
     return {
         # Resolve the module global at request time so tests and local tooling
         # can replace the graph runner after the Flask app has been created.
-        'runner': lambda question, thread_id: run_turn(question, thread_id=thread_id),
+        'runner': lambda question, **turn: run_turn(question, **turn),
         'dataset_label': config.DATASET_LABEL,
         'generator_label': config.LOCAL_GENERATOR_MODEL,
         'output_dir': config.OUTPUT_DIR,
         'accuracy_pct': None,
         'accuracy_label': None,
         'public_demo': False,
+        'external_ai': gemini_enabled,
     }
 
 
@@ -105,6 +113,7 @@ def create_app(runtime=LOCAL_RUNTIME):
         if runtime_state['public_demo']
         else config.FLASK_SECRET_KEY
     )
+    limiter = RateLimiter(config.PUBLIC_RATE_LIMIT, config.PUBLIC_RATE_WINDOW_SECONDS)
     app.config.update(
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE='Lax',
@@ -169,7 +178,7 @@ def create_app(runtime=LOCAL_RUNTIME):
             retrieval_top_k=config.DEFAULT_TOP_K,
             generator_model=runtime_state['generator_label'],
             public_demo=runtime_state['public_demo'],
-            gemini_enabled=bool(config.GEMINI_API_KEY),
+            gemini_enabled=runtime_state['external_ai'](),
             eval_demo=eval_demo,
             eval_real=eval_real,
         )
@@ -182,15 +191,23 @@ def create_app(runtime=LOCAL_RUNTIME):
             'data_boundary': (
                 'fabricated-only' if runtime_state['public_demo'] else 'local-configured'
             ),
-            'external_ai': bool(config.GEMINI_API_KEY) if runtime_state['public_demo'] else bool(
-                config.ENABLE_EXTERNAL_REFLECTION and config.GEMINI_API_KEY
-            ),
+            'external_ai': runtime_state['external_ai'](),
+            # Drug questions send the drug's name to api.fda.gov.
+            'drug_label_lookup': not runtime_state['public_demo'],
         })
 
     @app.route('/ask', methods=['POST'])
     def ask():
         if not request.is_json:
             return _error_response('REQUEST_FAILED', 400)
+
+        if runtime_state['public_demo']:
+            # Vercel sets x-real-ip itself, so a visitor cannot choose it.
+            wait = limiter.wait_seconds(request.headers.get('x-real-ip') or request.remote_addr)
+            if wait:
+                response, status = _error_response('RATE_LIMITED', 429)
+                response.headers['Retry-After'] = str(wait)
+                return response, status
 
         data = request.get_json(silent=True)
         if not isinstance(data, dict):
@@ -212,6 +229,11 @@ def create_app(runtime=LOCAL_RUNTIME):
             except (ValueError, AttributeError):
                 return _error_response('REQUEST_FAILED', 400)
 
+        note_id = data.get('note_id')
+        if note_id is not None and not re.fullmatch(r'\d{1,12}', str(note_id)):
+            return _error_response('REQUEST_FAILED', 400)
+        turn = {} if note_id is None else {'note_id': str(note_id)}
+
         if runtime_state['public_demo']:
             # Stateless by design: any Vercel function instance can handle the
             # next request without depending on process-local conversation data.
@@ -224,7 +246,7 @@ def create_app(runtime=LOCAL_RUNTIME):
                 thread_id = f'{thread_id}:{client_thread_id}'
 
         try:
-            result = runtime_state['runner'](question, thread_id=thread_id)
+            result = runtime_state['runner'](question, thread_id=thread_id, **turn)
             return jsonify({
                 'answer': result.get('final_answer'),
                 'route': result.get('route'),
@@ -233,6 +255,8 @@ def create_app(runtime=LOCAL_RUNTIME):
                 'reflection': result.get('reflection'),
                 'needs_clarification': result.get('needs_clarification', False),
                 'fda_result': result.get('fda_result'),
+                'note_id': result.get('note_id'),
+                'degraded': result.get('degraded', False),
             })
         except Exception:
             app.logger.exception('Clinical request failed')
@@ -248,8 +272,17 @@ def create_app(runtime=LOCAL_RUNTIME):
 app = create_app(runtime=PUBLIC_RUNTIME)
 
 
+def _check_secret_key(runtime):
+    """A guessable key lets anyone forge a session cookie. That only matters
+    once other machines can reach the app, so local use still just works."""
+    local_only = config.FLASK_HOST in ('127.0.0.1', 'localhost', '::1')
+    if runtime == LOCAL_RUNTIME and not local_only and re.search('insecure|change-me', config.FLASK_SECRET_KEY):
+        raise SystemExit('Set FLASK_SECRET_KEY to a random value before serving on ' + config.FLASK_HOST)
+
+
 if __name__ == '__main__':
     selected_runtime = os.getenv('APP_RUNTIME', LOCAL_RUNTIME).strip().lower()
+    _check_secret_key(selected_runtime)
     local_app = create_app(runtime=selected_runtime)
     if config.FLASK_DEBUG:
         local_app.run(

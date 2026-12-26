@@ -61,7 +61,7 @@ def compute(questions, corpus, model, index, reranker, generator, judges, decomp
     for q in questions:
         parts = []
         for part in decompose(q['question']):
-            chunks = retrieve_chunks(part, model, index, corpus.chunks, corpus.provenance, k=config.DEFAULT_TOP_K)
+            chunks = retrieve_chunks(part, model, index, corpus.main_chunks, corpus.main_provenance, k=config.DEFAULT_TOP_K)
             score, unit, _ = best_unit(part, chunks, reranker)
             text = unit if is_list_unit(unit) else generate_answer(part, chunks, generator)[0]
             verdicts = {name: is_answerable(part, chunks, judge) for name, judge in judges.items()}

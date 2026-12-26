@@ -11,7 +11,7 @@ every turn (and on every retry) on CPU-only hardware, and numeric mismatches
 mode in a clinical answer, which this catches directly rather than relying
 on an NLI model's fuzzier entailment judgment.
 
-Three rules on top of word overlap, each added after a synthetic stress test
+Rules on top of word overlap, each added after a synthetic stress test
 (evals/stress.py) showed the gap:
 
 * A number must appear in the passages, and when the other words of its
@@ -24,8 +24,21 @@ Three rules on top of word overlap, each added after a synthetic stress test
   style scope, Chapman et al. 2001).
 * A claim with no content words, such as a lone "31.", still has its
   numbers checked.
+* A drug the answer names must be in the passages, by that name or another
+  name for the same ingredient. Overlap alone passed "discharged on furosemide
+  and warfarin" when only furosemide was there.
+* A side, trend or finding may not be turned round: "left leg" fails when the
+  passages only ever say "right".
+* Every claim has to hold within one patient's passages. Facts from two notes
+  do not support a sentence that joins them.
+* A refusal sentence is not checked, but anything said next to it is.
+
+An answer with nothing to check it against is reported as not checked
+(supported None), never as supported.
 """
 import re
+
+from core.drugs import ingredients, with_generic_names
 
 _STOPWORDS = {
     'the', 'a', 'an', 'is', 'was', 'were', 'of', 'for', 'and', 'to', 'in',
@@ -77,6 +90,14 @@ _NOT_FINDINGS = {
     'identified', 'shown', 'recorded', 'detected', 'further', 'episodes', 'episode',
     'evidence', 'signs', 'history', 'acute', 'new', 'significant', 'other', 'any',
 }
+
+
+# Pairs where naming one when the note only has the other is an error, not a
+# paraphrase.
+_OPPOSITES = {a: b for pair in (
+    ('left', 'right'), ('upper', 'lower'), ('improved', 'worsened'), ('stable', 'unstable'), ('normal', 'abnormal'),
+    ('positive', 'negative'), ('increased', 'decreased'), ('mother', 'father'),
+) for a, b in (pair, pair[::-1])}
 
 
 def _chunk_text(chunk):
@@ -170,20 +191,33 @@ def _polarity(text):
     return _content_words(outside), _content_words(' '.join(negated))
 
 
+def _by_patient(chunks):
+    groups = {}
+    for chunk in chunks:
+        groups.setdefault(chunk.get('hadm_id') if isinstance(chunk, dict) else None, []).append(chunk)
+    return list(groups.values())
+
+
 def local_reflect(draft_answer, retrieved_chunks):
-    """Returns {'supported': bool, 'unsupported_claims': [...]}."""
-    if not draft_answer:
-        return {'supported': True, 'unsupported_claims': []}
-
-    if any(p in draft_answer.lower() for p in REFUSAL_PHRASES):
-        return {'supported': True, 'unsupported_claims': []}
-
+    """Returns {'supported': bool or None, 'unsupported_claims': [...]}."""
+    claims = [c for c in _split_claims(draft_answer or '') if not any(p in c.lower() for p in REFUSAL_PHRASES)]
+    if not claims:
+        # A plain refusal claims nothing, so it passes; no answer at all is
+        # not a check that passed.
+        return {'supported': True if (draft_answer or '').strip() else None, 'unsupported_claims': []}
     if not retrieved_chunks:
-        # nothing to check the answer against -- a direct-response turn
-        # with no retrieval isn't a faithfulness question.
-        return {'supported': True, 'unsupported_claims': []}
+        return {'supported': None, 'unsupported_claims': []}
 
-    context_text = ' '.join(_chunk_text(c) for c in retrieved_chunks)
+    answer = with_generic_names(' '.join(claims))
+    rejected = [_unsupported(answer, chunks) for chunks in _by_patient(retrieved_chunks)]
+    # A claim stands when some one patient's passages support it.
+    unsupported = [claim for claim in rejected[0] if all(claim in others for others in rejected[1:])]
+    return {'supported': not unsupported, 'unsupported_claims': unsupported}
+
+
+def _unsupported(draft_answer, retrieved_chunks):
+    """The claims that one patient's passages do not support."""
+    context_text = with_generic_names(' '.join(_chunk_text(c) for c in retrieved_chunks))
     context_words = _content_words(context_text)
     context_numbers = _numbers(context_text)
     context_token_set = set(_tokens(context_text))
@@ -194,6 +228,7 @@ def local_reflect(draft_answer, retrieved_chunks):
         set(_tokens(part))
         for part in re.split(r'[,;\n]|\.\s+(?=[A-Z\[])', _without_markers(context_text, '\n'))
     ]
+    context_drugs = ingredients(context_text)
     context_asserted, context_negated = _polarity(context_text)
     only_absent = context_negated - context_asserted - _NOT_FINDINGS
 
@@ -205,7 +240,12 @@ def local_reflect(draft_answer, retrieved_chunks):
     unsupported = []
     for claim in _split_claims(draft):
         claim_numbers = _numbers(claim)
-        if not claim_numbers <= context_numbers:
+        if not claim_numbers <= context_numbers or ingredients(claim) - context_drugs:
+            unsupported.append(claim)
+            continue
+
+        claim_tokens = set(_tokens(claim))
+        if any(_OPPOSITES.get(w) in context_token_set and w not in context_token_set for w in claim_tokens):
             unsupported.append(claim)
             continue
 
@@ -227,4 +267,4 @@ def local_reflect(draft_answer, retrieved_chunks):
         if misplaced or claim_asserted & only_absent:
             unsupported.append(claim)
 
-    return {'supported': len(unsupported) == 0, 'unsupported_claims': unsupported}
+    return unsupported

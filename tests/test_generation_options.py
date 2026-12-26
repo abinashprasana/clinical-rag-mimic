@@ -1,6 +1,4 @@
 """Answerability check and passage count, with a fake generator (no model)."""
-import uuid
-
 import config
 from agent import graph
 from core.generation import build_prompt, is_answerable
@@ -46,7 +44,6 @@ def run(monkeypatch, check, reply, top_k=2):
     monkeypatch.setattr(config, 'ANSWERABILITY_CHECK', check)
     monkeypatch.setattr(config, 'GENERATION_TOP_K', top_k)
     monkeypatch.setattr(graph, 'retrieve_chunks', lambda *a, **k: CHUNKS)
-    monkeypatch.setattr(graph.llm, 'gemini_route', lambda *a, **k: None)
     monkeypatch.setattr(graph, 'is_answerable', lambda q, passages, gen: reply)
 
     def fake_generate(question, passages, gen):
@@ -54,10 +51,7 @@ def run(monkeypatch, check, reply, top_k=2):
         return 'Furosemide 60 mg daily.', 0.0
     monkeypatch.setattr(graph, 'generate_answer', fake_generate)
     compiled = graph.build_graph(None, None, [], [], None)
-    state = compiled.invoke({'question': 'What discharge medications were given?', 'step_count': 0,
-                             'reflection_regenerated': False, 'needs_clarification': False, 'route': None,
-                             'retrieved_chunks': [], 'fda_result': None},
-                            config={'configurable': {'thread_id': str(uuid.uuid4())}})
+    state = compiled.invoke(graph.new_turn('What discharge medications were given?', note_id='10'))
     return state, seen
 
 
