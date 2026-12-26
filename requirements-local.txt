@@ -2,19 +2,20 @@
 
 # Full local RAG pipeline. These packages are intentionally not installed in
 # the public Vercel function; use this file for credentialed/local work.
-sentence-transformers
-faiss-cpu
-nltk
-pandas
-numpy
-matplotlib
-seaborn
-wordcloud
-transformers==4.44.2
-torch
-waitress
-pytest
-langgraph
-# Evaluation harness (evals/): BM25 control and RRF hybrid retrievers.
-rank-bm25
-google-genai
+# Pinned to the versions the test suite and the reported evaluation ran on.
+sentence-transformers==5.2.0
+transformers==4.57.3
+torch==2.9.1
+faiss-cpu==1.13.2
+langgraph==1.2.11
+nltk==3.9.2
+pandas==2.3.2
+requests==2.32.5
+waitress==3.0.2
+# Charts (core/viz_style.py, scripts/regenerate_ui_charts.py).
+matplotlib==3.10.5
+seaborn==0.13.2
+wordcloud==1.9.6
+# Tests and the evaluation harness (evals/).
+pytest==8.4.2
+rank-bm25==0.2.2
