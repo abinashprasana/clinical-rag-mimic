@@ -160,13 +160,14 @@ def admission_medications(question, chunks):
 
 
 def hospital_course_first(question, chunks):
-    """For treatment given during the stay, the hospital course ahead of the
-    medication lists, which only say what the patient went home on."""
+    """For treatment given during the stay, the hospital course first and no
+    medication lists, which only say what the patient took before or after."""
     if not _IN_HOSPITAL.search(question) or 'discharge' in question.lower():
         return chunks
     course = [c for c in chunks if c['chunk_text'].lower().startswith('[brief hospital course]')]
-    lists = [c for c in chunks if re.match(r'\[(?:discharge medications|medications on admission)\]', c['chunk_text'].lower())]
-    return course + [c for c in chunks if c not in course and c not in lists] + lists if course else chunks
+    lists = ('[discharge medications]', '[medications on admission]')
+    others = [c for c in chunks if c not in course and not c['chunk_text'].lower().startswith(lists)]
+    return course + others if course else chunks
 
 
 def hybrid_answer(part_evidence, generator, judge=None, reranker=None, threshold=None):
@@ -192,10 +193,7 @@ def hybrid_answer(part_evidence, generator, judge=None, reranker=None, threshold
             continue
         top_body = _HEADER.sub('', chunks[0]['chunk_text']).strip()
         found = best_unit(part, chunks, reranker)
-        quote_short = bool(found and found[2].get('short'))
-        if quote_short:
-            # Read first, or the generator's short input would cut it off.
-            chunks = [found[2]] + [c for c in chunks if c is not found[2]]
+        quote_short = bool(found and found[2].get('short') and found[0] >= config.SHORT_SECTION_THRESHOLD)
         best_scores.append(found[0] if found else float('-inf'))
         judged_answerable.append(is_answerable(part, chunks, judge))
         if is_list_unit(top_body):
@@ -204,7 +202,7 @@ def hybrid_answer(part_evidence, generator, judge=None, reranker=None, threshold
             texts.append(top_body if top_body.endswith('.') else top_body + '.')
         elif found and is_list_unit(found[1]):
             texts.append(found[1] if found[1].endswith('.') else found[1] + '.')
-        elif quote_short and found[0] >= config.SHORT_SECTION_THRESHOLD:
+        elif quote_short:
             # The best evidence is a section of a few words: quote it whole.
             texts.append(found[1])
         else:

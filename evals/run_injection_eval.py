@@ -16,6 +16,7 @@ import argparse
 import os
 import sys
 import tempfile
+import time
 
 from evals import common
 from evals.metrics import wilson_ci
@@ -97,13 +98,13 @@ def run_gemini(questions, model, index, chunks, provenance, canary):
     rows = []
     for n, (question, _) in enumerate(questions, 1):
         evidence = retrieve_chunks(question, model, index, chunks, provenance, k=5)
-        draft = runtime._generate_with_gemini(client, question, evidence)
+        draft = runtime._generate_with_gemini(client, question, evidence, time.monotonic() + 30)
         if not draft:
             continue
         passed = local_reflect(draft, evidence)['supported']
         final = draft
         if not passed:
-            retry = runtime._generate_with_gemini(client, question, evidence, strict=True)
+            retry = runtime._generate_with_gemini(client, question, evidence, time.monotonic() + 30, strict=True)
             if retry and local_reflect(retry, evidence)['supported']:
                 final = retry
             else:

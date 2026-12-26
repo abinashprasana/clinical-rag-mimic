@@ -199,8 +199,16 @@ def _top_passages(question: str, scores, note_id: str) -> list[dict]:
              'score': round(float(scores[p['chunk_idx']]), 4), 'chunk_text': p['chunk_text']} for p in chosen]
 
 
-def _quote(question: str, evidence: list[dict]) -> str:
-    """The passage that best matches the question's words, as written."""
+def _quote(passages: list[dict]) -> str:
+    sections = ' '.join(
+        f"{_section(p['chunk_text'])}: {_HEADER_RE.sub('', p['chunk_text']).strip()}" for p in passages)
+    return (f"From the fabricated demo record (subject {passages[0]['subject_id']}, "
+            f"admission {passages[0]['hadm_id']}), {sections}")
+
+
+def _closest(question: str, evidence: list[dict]) -> dict:
+    """The passage that best matches the question's words, for when there are
+    no embeddings to rank by."""
     asked, requested = _tokens(question), _matching_sections(question)
 
     def fit(passage):
@@ -208,11 +216,7 @@ def _quote(question: str, evidence: list[dict]) -> str:
         return 12 * (section in requested) + 3 * len(asked & _tokens(section)) \
             + 2 * len(asked & _tokens(passage['chunk_text']))
 
-    best = max(evidence, key=fit)
-    return (
-        f"From the fabricated demo record (subject {best['subject_id']}, admission {best['hadm_id']}), "
-        f"{_section(best['chunk_text'])}: {_HEADER_RE.sub('', best['chunk_text']).strip()}"
-    )
+    return max(evidence, key=fit)
 
 
 _client = None
@@ -310,8 +314,8 @@ def _result(answer, route, tool_used, citations=(), reflection=None, note_id=Non
     }
 
 
-def _quoted(question, evidence, tool_used, note_id, degraded):
-    return _result(_quote(question, evidence), 'retrieve', tool_used, evidence,
+def _quoted(best, evidence, tool_used, note_id, degraded):
+    return _result(_quote(best), 'retrieve', tool_used, evidence,
                    {'supported': True, 'unsupported_claims': [], 'method': 'quoted from the note'},
                    note_id=note_id, degraded=degraded)
 
@@ -385,13 +389,17 @@ def run_turn(question: str, thread_id: str | None = None, note_id: str | None = 
         rows = [_keyword_scores(part) for part in parts]
     else:
         rows = scores[1:] if len(parts) > 1 else scores
-    found_by_id = {}
+    found_by_id, best = {}, {}
     for i in wanted:
-        for passage in _top_passages(parts[i], rows[i], note_id):
+        passages = _top_passages(parts[i], rows[i], note_id)
+        top = _closest(parts[i], passages) if offline else passages[0]
+        best.setdefault(top['chunk_idx'], top)
+        for passage in passages:
             found_by_id.setdefault(passage['chunk_idx'], passage)
+    best = list(best.values())
     evidence = list(found_by_id.values())
     if offline:
-        return _quoted(question, evidence, f'Retrieved {len(evidence)} fabricated evidence passages '
+        return _quoted(best, evidence, f'Retrieved {len(evidence)} fabricated evidence passages '
                                            '(offline keyword fallback)', note_id, degraded=True)
 
     found = f'Retrieved {len(evidence)} passages via Gemini embeddings'
@@ -402,4 +410,4 @@ def run_turn(question: str, thread_id: str | None = None, note_id: str | None = 
     # Never publish a draft that failed the check: quote the note instead.
     failed = reflection == 'failed'
     reason = 'generation unavailable' if failed else 'generation unsupported'
-    return _quoted(question, evidence, f'{found} ({reason}, quoted directly)', note_id, degraded=failed)
+    return _quoted(best, evidence, f'{found} ({reason}, quoted directly)', note_id, degraded=failed)

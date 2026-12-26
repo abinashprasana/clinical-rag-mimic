@@ -45,7 +45,7 @@ def test_medications_come_from_the_right_time():
         '[Discharge Medications] 1. Prednisone', '[Brief Hospital Course] Given albuterol.',
         '[Medications on Admission] Fluticasone.'))
     chunks = [home, before, course]
-    assert hospital_course_first('Which drugs did the patient receive in hospital?', chunks)[0] is course
+    assert hospital_course_first('Which drugs did the patient receive in hospital?', chunks) == [course]
     assert hospital_course_first('Which drugs was the patient sent home on?', chunks) == chunks
     assert admission_medications('What was the patient taking before admission?', chunks) is before
     assert admission_medications('What was the patient discharged on?', chunks) is None
