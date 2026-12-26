@@ -354,7 +354,7 @@ def test_public_demo_question_returns_only_synthetic_evidence(monkeypatch):
     assert response.status_code == 200
     payload = response.get_json()
     assert payload['route'] == 'retrieve'
-    assert payload['reflection']['supported'] is True
+    assert payload['degraded'] is True and payload['reflection'] is None
     assert payload['citations']
     assert all(item['subject_id'] >= 9_000_000 for item in payload['citations'])
     assert all(item['hadm_id'] >= 29_000_000 for item in payload['citations'])

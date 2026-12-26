@@ -32,6 +32,12 @@ def test_scores_only_gemini_answers():
     assert summary['recall@5']['mean'] == 1.0
 
 
+def test_quote_after_a_failed_call_is_not_a_gemini_answer():
+    runner = lambda question: {**fake_runner(GEMINI)(question), 'degraded': True}
+    summary = summarise(run([ANSWER_Q, REFUSE_Q], CORPUS, runner, pause=0, max_fallbacks=3, sleep=lambda _: None))
+    assert summary['answered_by_gemini'] == 0 and summary['fallback_answers_excluded'] == 2
+
+
 def test_stops_when_the_quota_is_spent():
     records = run([ANSWER_Q] * 10, CORPUS, fake_runner('Offline keyword match'), pause=0,
                   max_fallbacks=3, sleep=lambda _: None)

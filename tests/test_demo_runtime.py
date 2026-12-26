@@ -22,7 +22,7 @@ def test_diagnosis_query_is_grounded_in_fabricated_evidence(force_offline):
     result = run_turn('What was the discharge diagnosis of the pneumonia patient?')
 
     assert result['route'] == 'retrieve'
-    assert result['reflection']['supported'] is True
+    assert result['reflection'] is None and 'closest passage' in result['final_answer']
     assert result['citations']
     assert 'fabricated demo record' in result['final_answer']
     assert all(citation['subject_id'] >= 9_000_000 for citation in result['citations'])

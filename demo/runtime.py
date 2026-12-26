@@ -47,10 +47,10 @@ MIN_CALL_SECONDS = 10
 # default) is tuned for the local app's own low-volume routing/reflection
 # calls, whose free tier caps generateContent at just 20 requests/day --
 # confirmed by hitting that exact limit during development. A public demo
-# answering anonymous visitors' questions needs a model with a free daily
-# quota built for sustained volume; this model's free tier
-# (~1,000-1,500 requests/day as of 2026) is the right fit for that, and is
-# billed on a completely separate quota from GEMINI_MODEL.
+# answering anonymous visitors' questions needs a larger free daily quota.
+# This model's is 500 requests a day (the limit named in the 429 response on
+# 26 December 2026), counted separately from GEMINI_MODEL. Once it is spent,
+# answers are quotes marked degraded until the next day.
 #
 # A fixed version, not the gemini-flash-lite-latest alias it was measured
 # under: Google moves the alias to new models, which would change answers
@@ -274,7 +274,7 @@ def _semantic_scores(client, questions: list[str], deadline: float):
             model=EMBEDDING_MODEL, contents=questions, config=types.EmbedContentConfig(http_options=options))
         return short_sections.normalised([e.values for e in resp.embeddings]) @ _vectors().T
     except Exception as exc:
-        log.warning('Gemini embedding failed: %s', type(exc).__name__)
+        log.warning('Gemini embedding failed: %s %s', type(exc).__name__, getattr(exc, 'code', ''))
         return None
 
 
@@ -301,7 +301,7 @@ def _generate_with_gemini(client, question: str, evidence: list[dict], deadline:
         )
         return resp.text.strip() if resp.text else None
     except Exception as exc:
-        log.warning('Gemini generation failed: %s', type(exc).__name__)
+        log.warning('Gemini generation failed: %s %s', type(exc).__name__, getattr(exc, 'code', ''))
         return None
 
 
@@ -321,9 +321,12 @@ def _result(answer, route, tool_used, citations=(), reflection=None, note_id=Non
 
 
 def _quoted(best, not_mentioned, evidence, tool_used, note_id, degraded):
-    return _result(f'{_quote(best)} {not_mentioned}'.strip(), 'retrieve', tool_used, evidence,
-                   {'supported': True, 'unsupported_claims': [], 'method': 'quoted from the note'},
-                   note_id=note_id, degraded=degraded)
+    """The closest passage in place of a written answer. Nothing has checked
+    that it answers the question, so it says what it is and carries no
+    faithfulness result."""
+    why = 'I could not write an answer just now.' if degraded else 'I could not confirm a written answer.'
+    return _result(f'{why} This is the closest passage. {_quote(best)} {not_mentioned}'.strip(),
+                   'retrieve', tool_used, evidence, note_id=note_id, degraded=degraded)
 
 
 def _written_answer(client, question, evidence, deadline):

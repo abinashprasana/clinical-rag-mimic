@@ -32,7 +32,9 @@ OWN_REPLIES = ('direct', 'clarify')
 
 
 def via_gemini(result):
-    return any(m in (result.get('tool_used') or '') for m in GEMINI_MARKERS)
+    """Whether Gemini answered. A quote shown because a call failed is marked
+    degraded and is not Gemini's answer, even when its embeddings chose it."""
+    return not result.get('degraded') and any(m in (result.get('tool_used') or '') for m in GEMINI_MARKERS)
 
 
 def score_answer(question, answer):
