@@ -151,6 +151,11 @@ def _passages() -> list[dict]:
     return passages
 
 
+def passages() -> list[dict]:
+    """For the note viewer (core/note_view.py)."""
+    return _passages()
+
+
 @lru_cache(maxsize=1)
 def _directory() -> NoteDirectory:
     return NoteDirectory([p['chunk_text'] for p in _passages()], _passages())

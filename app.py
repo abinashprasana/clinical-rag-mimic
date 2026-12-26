@@ -8,7 +8,9 @@ from flask import Flask, jsonify, render_template, request, session
 from werkzeug.exceptions import HTTPException
 
 import config
+from agent.evidence import trace
 from core import short_sections
+from core.note_view import NoteView
 from core.rate_limit import RateLimiter
 
 
@@ -28,6 +30,7 @@ run_turn = None
 
 ERROR_MESSAGES = {
     'INVALID_QUESTION': 'Please enter a valid clinical question.',
+    'NOT_FOUND': 'There is no folder with that number.',
     'REQUEST_FAILED': 'We could not complete this request. Please try again.',
     'RATE_LIMITED': 'Too many questions in a short time. Please wait a few minutes and try again.',
     'INTERNAL_ERROR': 'An unexpected error occurred. Please try again.',
@@ -66,6 +69,7 @@ def _initialize_runtime(runtime):
             PUBLIC_ACCURACY_PCT,
             PUBLIC_DATASET_LABEL,
             PUBLIC_GENERATOR_LABEL,
+            passages as demo_passages,
             run_turn as demo_runner,
         )
         return {
@@ -77,6 +81,7 @@ def _initialize_runtime(runtime):
             'accuracy_label': PUBLIC_ACCURACY_LABEL,
             'public_demo': True,
             'external_ai': lambda: bool(config.GEMINI_API_KEY),
+            'notes': NoteView(demo_passages()),
         }
 
     if runtime != LOCAL_RUNTIME:
@@ -102,6 +107,10 @@ def _initialize_runtime(runtime):
         'accuracy_label': None,
         'public_demo': False,
         'external_ai': gemini_enabled,
+        'notes': NoteView(
+            [{**p, 'chunk_idx': i, 'chunk_text': c} for i, (c, p) in enumerate(zip(
+                chunks_loaded + (short.chunks if short else []),
+                provenance_loaded + (short.provenance if short else [])))]),
     }
 
 
@@ -197,6 +206,20 @@ def create_app(runtime=LOCAL_RUNTIME):
             'drug_label_lookup': not runtime_state['public_demo'],
         })
 
+    @app.route('/notes')
+    def notes():
+        """The folders to choose from. Real notes are never listed, only opened by id."""
+        view = runtime_state['notes']
+        return jsonify({'folders': view.folders(), 'by_id_only': not view.fabricated})
+
+    @app.route('/notes/<note_id>')
+    def note(note_id):
+        view = runtime_state['notes']
+        if not view.fabricated and request.remote_addr not in ('127.0.0.1', '::1'):
+            return _error_response('NOT_FOUND', 404)
+        found = view.note(note_id)
+        return jsonify(found) if found else _error_response('NOT_FOUND', 404)
+
     @app.route('/ask', methods=['POST'])
     def ask():
         if not request.is_json:
@@ -248,6 +271,8 @@ def create_app(runtime=LOCAL_RUNTIME):
 
         try:
             result = runtime_state['runner'](question, thread_id=thread_id, **turn)
+            answered = result.get('route') == 'retrieve' and not result.get('needs_clarification')
+            evidence = trace(result.get('final_answer'), result['citations']) if answered and result.get('citations') else []
             return jsonify({
                 'answer': result.get('final_answer'),
                 'route': result.get('route'),
@@ -258,6 +283,8 @@ def create_app(runtime=LOCAL_RUNTIME):
                 'fda_result': result.get('fda_result'),
                 'note_id': result.get('note_id'),
                 'degraded': result.get('degraded', False),
+                # Lines of the note behind each sentence, for highlighting.
+                'evidence': evidence,
             })
         except Exception:
             app.logger.exception('Clinical request failed')

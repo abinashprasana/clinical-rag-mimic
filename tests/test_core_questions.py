@@ -2,7 +2,6 @@
 import numpy as np
 import pytest
 
-from core.chunking import short_sections
 from core.drugs import find_drugs, ingredients
 from core.notes import NoteDirectory
 from core.extractive import admission_medications, hospital_course_first
@@ -128,6 +127,8 @@ def test_short_sections_round_trip(tmp_path):
 
 
 def test_blank_sections_are_left_out():
+    pytest.importorskip('pandas')   # chunking belongs to the local pipeline
+    from core.chunking import short_sections
     text = 'Allergies:\nNKDA\nFamily History:\n___\nSocial History:\n___.\nChief Complaint:\nCough\nChief Complaint:\nCough\n'
     assert short_sections(text) == ['[Allergies] NKDA', '[Chief Complaint] Cough']
 

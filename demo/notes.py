@@ -575,3 +575,10 @@ Recommended follow-up care after discharge: Follow up with primary care within 1
 """.strip(),
     },
 ]
+
+# What each folder in the interface is labelled with.
+FOLDER_LABELS = {
+    29000001: 'Pneumonia', 29000002: 'Heart failure', 29000003: 'Hip fracture', 29000004: 'Urinary tract infection',
+    29000005: 'COPD flare-up', 29000006: 'Leg infection', 29000007: 'Stomach bleed', 29000008: 'Asthma attack',
+    29000009: 'Irregular heartbeat', 29000010: 'New diabetes',
+}

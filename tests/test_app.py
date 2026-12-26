@@ -31,7 +31,7 @@ def _result(**overrides):
         'final_answer': 'Grounded answer.',
         'route': 'retrieve',
         'tool_used': 'Retrieved 1 evidence passages',
-        'citations': [{'chunk_text': 'Evidence.', 'score': 0.91}],
+        'citations': [{'chunk_text': 'Evidence.', 'chunk_idx': 0, 'score': 0.91}],
         'reflection': {'supported': True, 'unsupported_claims': []},
         'needs_clarification': False,
         'fda_result': None,
@@ -124,6 +124,7 @@ def test_ask_preserves_success_contract_across_branches(
         'fda_result': result['fda_result'],
         'note_id': None,
         'degraded': False,
+        'evidence': app_module.trace(result['final_answer'], result['citations']) if result['citations'] else [],
     }
 
 
@@ -400,3 +401,35 @@ def test_placeholder_secret_only_allowed_on_this_machine(monkeypatch):
     monkeypatch.setattr(app_module.config, 'FLASK_HOST', '0.0.0.0')
     with pytest.raises(SystemExit):
         app_module._check_secret_key('local')
+
+
+def test_folders_and_notes_of_the_public_demo():
+    client = app_module.app.test_client()
+    listed = client.get('/notes').get_json()
+    assert listed['by_id_only'] is False and len(listed['folders']) == 10
+    assert {'note_id': '29000002', 'label': 'Heart failure', 'age': 74} in listed['folders']
+    note = client.get('/notes/29000002').get_json()
+    assert [s['section'] for s in note['sections']] == app_module.config.MIMIC_SECTIONS
+    assert client.get('/notes/123').status_code == 404
+
+
+def test_evidence_positions_fit_the_note_that_is_shown(monkeypatch):
+    import demo.runtime
+    monkeypatch.setattr(demo.runtime, 'get_client', lambda: None)
+    client = app_module.app.test_client()
+    answer = client.post('/ask', json={'question': 'What dose of furosemide was prescribed?', 'note_id': 29000002}).get_json()
+    sections = {s['chunk_idx']: s for s in client.get('/notes/29000002').get_json()['sections']}
+    marked = [sections[m['chunk_idx']]['text'][m['start'] - sections[m['chunk_idx']]['offset']:m['end'] - sections[m['chunk_idx']]['offset']]
+              for e in answer['evidence'] for m in e['marks']]
+    assert '1. Furosemide 60 mg PO daily' in marked
+
+
+def test_real_notes_are_not_listed_and_open_on_this_machine_only(flask_app, monkeypatch):
+    from core.note_view import NoteView
+    real = NoteView([{'hadm_id': 20000001, 'chunk_idx': 0, 'chunk_text': '[Allergies] NKDA'}])
+    monkeypatch.setattr(app_module, 'load_index', lambda _path: (
+        object(), ['[Allergies] NKDA'], [{'subject_id': 1, 'hadm_id': 20000001}]))
+    client = app_module.create_app().test_client()
+    assert real.folders() == [] and client.get('/notes').get_json() == {'folders': [], 'by_id_only': True}
+    assert client.get('/notes/20000001').get_json()['sections'][0]['text'] == 'NKDA'
+    assert client.get('/notes/20000001', environ_base={'REMOTE_ADDR': '192.168.1.9'}).status_code == 404
