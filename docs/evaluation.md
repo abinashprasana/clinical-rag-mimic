@@ -13,7 +13,7 @@ Everything lives in `evals/`, separate from `core/evaluation.py`, which stays as
 
 ## How the numbers were kept honest
 
-The 220 questions come in four groups. The first 100 (`evals/golden/demo_questions.jsonl`) were used to find and tune improvements, split 50/50 into a dev half and a test half before any tuning (`evals/golden/demo_split.json`). Two sets of 40 (`evals/golden/demo_holdout.jsonl` and `demo_holdout2.jsonl`) were each written and committed before a round of changes and scored once afterwards. A third set of 40 (`demo_holdout3.jsonl`) was written after the December rebuild and scored once. The September numbers below come from the first holdout. I wrote every question and approved them in bulk without a line by line review; each record says so in its `notes` field.
+The 220 questions come in four groups. The first 100 (`evals/golden/demo_questions.jsonl`) were used to find and tune improvements, split 50/50 into a dev half and a test half before any tuning (`evals/golden/demo_split.json`). Two sets of 40 (`evals/golden/demo_holdout.jsonl` and `demo_holdout2.jsonl`) were each written and committed before a round of changes and scored once afterwards. A third set of 40 (`demo_holdout3.jsonl`) was written and committed before the December rebuild (commit `c17d4cf`) and scored once afterwards. Five of its questions (q193, q213, q217, q218 and q219) were also used as safety tests during that rebuild, so they aren't independent of it. Without them the public version gets 20 of 22 answers, 5 of 5 refusals and 8 of 8 routing questions right. The September numbers below come from the first holdout. I wrote every question and approved them in bulk without a line by line review; each record says so in its `notes` field.
 
 ## Results after the December 2026 rebuild
 
@@ -33,7 +33,9 @@ The rebuild made every answer come from one patient's note, brought back the sho
 
 How to read this:
 
-- **The third set is the fairest.** The first two holdouts were read while fixing bugs, so their "now" scores are too kind. The third set wasn't used for any fix, but it was written by the same project, about the same ten made-up notes, and approved in bulk.
+- **The third set is the fairest, but not untouched.** The first two holdouts were read while fixing bugs, so their "now" scores are too kind. In the third set, five questions were used as safety tests during the rebuild. The other 35 don't appear in its tests, though three (q209, q210 and q216) are worded much like questions that do. All 40 were written by the same project, about the same ten made-up notes, and approved in bulk.
+- **Don't read the third set's jump as a fair measure of improvement.** I wrote it to cover known gaps, such as sections the index had never held, questions that name no patient, and patients who don't exist. The old version was bound to do badly on those. The "now" scores are the useful ones.
+- **The two versions differ in more than my code.** The old public version asked for `gemini-flash-lite-latest` and the new one uses `gemini-3.5-flash-lite`, so part of the change may come from the model. The "now" scores are for commit `e9e44ad` (the result files call it `ce1981e`, its ID before I edited the commit messages). Later work on the site changed the highlighting and one rule for recognising dose questions, and the set wasn't scored again.
 - **The local agent is much weaker than the Gemini version.** On new questions it gets fewer than half right (43%, 26% to 63%). It asks and refuses reliably, but the small model often picks the wrong list or gives up on a plain fact. On its own tuning questions it scores 63 of 71 (89%), which shows how much tuning questions flatter.
 - One first-holdout question is left out of the Gemini column because the service returned an error.
 

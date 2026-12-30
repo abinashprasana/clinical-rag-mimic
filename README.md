@@ -111,7 +111,7 @@ The faithfulness check runs for every answer about a patient, and nothing that f
 
 ## 📊 Results
 
-Forty new questions, written after the last rebuild and scored once. "Before" is the same project on 30 September 2026.
+Forty new questions, written and saved before the rebuild started, then scored once on the rebuilt version. "Before" is the same project on 30 September 2026. Many of the questions target gaps I already knew about, so low "before" scores were expected. The "now" columns are the ones to judge. Five of the questions also served as safety tests during the rebuild; [without them](docs/evaluation.md#how-the-numbers-were-kept-honest) the public site gets 33 of 35 right instead of 38 of 40.
 
 | | Local, before | Local, now | Public site, before | Public site, now |
 |---|:---:|:---:|:---:|:---:|
