@@ -618,7 +618,8 @@
             }).catch((error) => { throw error.name === "AbortError" ? error : Object.assign(error, { kind: "network" }); });
             const data = await response.json().catch(() => null);
             if (response.status === 429) {
-                const minutes = Math.max(1, Math.ceil(Number(response.headers.get("Retry-After") || 60) / 60));
+                // Vercel's own block doesn't say how long is left; its window is ten minutes.
+                const minutes = Math.max(1, Math.ceil(Number(response.headers.get("Retry-After") || 600) / 60));
                 throw Object.assign(new Error(), { words: ["That's a lot of questions at once.", `Try again in ${minutes === 1 ? "a minute" : `${minutes} minutes`}.`] });
             }
             if (!response.ok || !data) throw Object.assign(new Error(), { kind: "failed" });

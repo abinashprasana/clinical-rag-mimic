@@ -117,6 +117,9 @@ test("errors explain themselves and the question can be sent again", async ({ pa
   await expect(page.locator(".reply").last()).toContainText("furosemide 60 mg");
   await page.route("**/ask", (route) => route.fulfill({ status: 429, headers: { "Retry-After": "170" }, json: { error: {} } }));
   await expect(await ask(page, "One more")).toContainText("Try again in 3 minutes.");
+  await page.unroute("**/ask");
+  await page.route("**/ask", (route) => route.fulfill({ status: 429, json: { error: { code: "429", message: "Too Many Requests" } } }));
+  await expect(await ask(page, "And another")).toContainText("Try again in 10 minutes.");
 });
 
 test("folders have addresses, and Back returns to the last one", async ({ page }) => {
