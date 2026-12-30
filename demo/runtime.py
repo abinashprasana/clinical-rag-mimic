@@ -34,7 +34,7 @@ from agent.reflection import local_reflect
 from core import short_sections
 from core.notes import Choice, NoteDirectory, stem
 from core.extractive import decompose
-from core.questions import asks_about_drug_label, without_missing_tests
+from core.questions import spell_out, asks_about_drug_label, without_missing_tests
 
 log = logging.getLogger(__name__)
 
@@ -371,7 +371,7 @@ def run_turn(question: str, thread_id: str | None = None, note_id: str | None = 
     """
     del thread_id
     deadline = time.monotonic() + config.PUBLIC_REQUEST_SECONDS
-    question = question.strip()
+    question = spell_out(question.strip())
 
     if asks_about_drug_label(question):
         return _result(

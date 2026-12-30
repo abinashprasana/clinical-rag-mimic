@@ -59,6 +59,7 @@ It's meant for people who pull facts out of clinical notes and then have to chec
 | 🤐 **Admits what isn't there** | "That isn't in this folder" is a normal answer |
 | 💊 **Knows a dose from a label** | A recorded dose comes from the note. A general dosing question goes to the FDA label (local version) |
 | 🔒 **Keeps real notes at home** | Gemini is refused in code for any index that isn't the ten made-up notes, even with a key set |
+| 🗣️ **Understands both kinds of reader** | "Any AC on board?" and "Are they on a blood thinner?" get the same fact. Hard words are explained under the answer |
 | ♿ **Works for more people** | Keyboard, screen readers, 200% text, reduced motion, high contrast, day and evening light, phone to large screen |
 
 ## 🧠 How it works
@@ -131,7 +132,7 @@ The checker was also tested on answers broken on purpose:
 | One word flipped, such as "improved" to "worsened" | 15 of 38 |
 
 > [!IMPORTANT]
-> **Read these with care.** The questions come from one person and cover ten short made-up notes. The local version is much weaker than the public one: its small model often picks the wrong list or gives up on a plain fact. Nobody medical has reviewed the answers. None of this shows that the system would be safe in a hospital.
+> **Read these with care.** The questions come from one person and cover ten short made-up notes. The local version is much weaker than the public one: its small model often picks the wrong list or gives up on a plain fact. Nobody medical has reviewed the answers. [A test written by outside people](evals/independent/PLAN.md) is prepared but hasn't been done yet. None of this shows that the system would be safe in a hospital.
 
 All question sets, confidence intervals, retrieval comparisons, the poisoned-note test and the smoke test on real notes are in **[docs/evaluation.md](docs/evaluation.md)**.
 

@@ -117,6 +117,9 @@ button { font: inherit; cursor: pointer; border: 0; }
 .said[aria-current] { background-size: 100% 100%; }
 [data-light="evening"] .said[aria-current]:not(.said--passage) { color: #17212b; }
 .said--passage { background-image: linear-gradient(var(--tile), var(--tile)); }
+.plain { margin: 0; padding-top: .625rem; border-top: 1px solid var(--tile); font-size: 1rem; line-height: 1.45; color: var(--slate); }
+.plain dd { margin: 0; }
+.plain__head { font-weight: 700; color: var(--ink); }
 .reply__from { font-size: 1rem; }
 .reply details { font-size: 1rem; color: var(--slate); }
 .reply summary { cursor: pointer; width: fit-content; padding-block: .15rem; }

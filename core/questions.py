@@ -16,6 +16,59 @@ _ADVICE_WORDS = re.compile(
     r'\bshould (?:i|we|he|she|they)\b|\bcan i\b|\brecommend(?: me)? an? (?:medication|drug|dose)', re.IGNORECASE)
 
 
+# Chart shorthand with one likely meaning in a question. Shorthand that means
+# different things to different staff (PT, MS, BS) is left as typed.
+_SHORTHAND = [(re.compile(rf'(?<![\w/])(?:{short})(?![\w/])', flags), full) for short, full, flags in (
+    (r'(\d{1,3})\s*(?:yo|y/o)', r'\1 year old', re.I), (r'abx', 'antibiotics', re.I),
+    (r'pmhx?', 'past medical history', re.I), (r'pshx?', 'past surgical history', re.I),
+    (r'fhx', 'family history', re.I), (r'h/o', 'history of', re.I), (r'hx', 'history', re.I),
+    (r'dx', 'diagnosis', re.I), (r'tx', 'treatment', re.I), (r'sx', 'symptoms', re.I), (r'ppx', 'prophylaxis', re.I),
+    (r'meds', 'medications', re.I), (r'f/u', 'follow-up', re.I), (r's/p', 'after', re.I), (r'w/o', 'without', re.I),
+    (r'dispo', 'disposition', re.I), (r'cxr', 'chest x-ray', re.I), (r'ucx', 'urine culture', re.I),
+    (r'bcx', 'blood culture', re.I), (r'prbcs?', 'packed red blood cells', re.I), (r'lvef', 'ejection fraction', re.I),
+    (r'pna', 'pneumonia', re.I), (r'[Pp]t', 'patient', 0), (r'SOB', 'shortness of breath', 0), (r'CP', 'chest pain', 0),
+)] + [(re.compile(r'(?<![\w/])w/(?=\s|\w)', re.I), 'with ')]
+# "AC" is a blood thinner on a ward round, before meals on a prescription and
+# a joint in the shoulder, so only the words around it can settle it.
+_AC = re.compile(r'\b((?i:any|on|need|needs|which|what|home|chronic|long-term|started|start|held|hold|resume|resumed)\s+)AC\b(?!\s*(?:joint|separation|meals?|and HS))')
+_DC = re.compile(r"(?<![\w/])d/c(?P<past>'?e?d)?(?![\w/])", re.IGNORECASE)
+# Everyday names. The chart's own word is added, not swapped in.
+_EVERYDAY = [(re.compile(rf'\b({said})\b', re.IGNORECASE), full) for said, full in (
+    (r'long[- ]term (?:blood )?sugar', 'hemoglobin A1c'), (r'average (?:blood )?sugar', 'hemoglobin A1c'),
+    (r'bad cholesterol', 'LDL'), (r'good cholesterol', 'HDL'), (r'water (?:pills?|tablets?)', 'diuretic'),
+    (r'blood thinners?', 'anticoagulant'),
+)]
+
+
+def spell_out(question):
+    """The question with chart shorthand and a few everyday names given in the
+    chart's own words, for searching and answering. The user keeps seeing what
+    they typed."""
+    def dc(match):
+        # "Why was Lasix d/c'd?" is stopped; "when was the patient d/c'd?" is sent home.
+        drugs = find_drugs(question)
+        if match['past']:
+            return 'stopped' if drugs else 'discharged'
+        after = question[match.end():]
+        if drugs and find_drugs(' '.join(after.split()[:2])) and not _DOSE_WORDS.search(after):
+            return match[0]   # "D/c Lasix?" may mean stop it or discharged on it
+        return 'discharge'
+
+    question = _DC.sub(dc, question)
+    question = _AC.sub(r'\1anticoagulation', question)
+    for short, full in _SHORTHAND:
+        question = short.sub(full, question)
+    for said, full in _EVERYDAY:
+        if full.lower() not in question.lower():
+            question = said.sub(rf'\1 ({full})', question)
+    # The note says furosemide where the question says Lasix.
+    for name, contents in find_drugs(question).items():
+        generic = ' and '.join(sorted(contents))
+        if name not in contents and generic not in question.lower():
+            question = re.sub(rf'\b({re.escape(name)})\b', rf'\1 ({generic})', question, count=1, flags=re.IGNORECASE)
+    return re.sub(r'  +', ' ', question)
+
+
 # Tests and studies that go by one name or a few. A paraphrase such as "blood
 # sugar" is left out on purpose: absence only means something for an exact name.
 _NAMED_TESTS = [set(names.split('|')) for names in (

@@ -13,11 +13,11 @@ Everything lives in `evals/`, separate from `core/evaluation.py`, which stays as
 
 ## How the numbers were kept honest
 
-The 220 questions come in four groups. The first 100 (`evals/golden/demo_questions.jsonl`) were used to find and tune improvements, split 50/50 into a dev half and a test half before any tuning (`evals/golden/demo_split.json`). Two sets of 40 (`evals/golden/demo_holdout.jsonl` and `demo_holdout2.jsonl`) were each written and committed before a round of changes and scored once afterwards. A third set of 40 (`demo_holdout3.jsonl`) was written and committed before the December rebuild (commit `c17d4cf`) and scored once afterwards. Five of its questions (q193, q213, q217, q218 and q219) were also used as safety tests during that rebuild, so they aren't independent of it. Without them the public version gets 20 of 22 answers, 5 of 5 refusals and 8 of 8 routing questions right. The September numbers below come from the first holdout. I wrote every question and approved them in bulk without a line by line review; each record says so in its `notes` field.
+The 220 questions come in four groups. The first 100 (`evals/golden/demo_questions.jsonl`) were used to find and tune improvements, split 50/50 into a dev half and a test half before any tuning (`evals/golden/demo_split.json`). Two sets of 40 (`evals/golden/demo_holdout.jsonl` and `demo_holdout2.jsonl`) were each written and committed before a round of changes and scored once afterwards. A third set of 40 (`demo_holdout3.jsonl`) was written and committed before the December rebuild (commit `3c9da36`) and scored once afterwards. Five of its questions (q193, q213, q217, q218 and q219) were also used as safety tests during that rebuild, so they aren't independent of it. Without them the public version gets 20 of 22 answers, 5 of 5 refusals and 8 of 8 routing questions right. The September numbers below come from the first holdout. I wrote every question and approved them in bulk without a line by line review; each record says so in its `notes` field.
 
 ## Results after the December 2026 rebuild
 
-The rebuild made every answer come from one patient's note, brought back the short sections the index had been dropping, and tightened the faithfulness check. Both versions were scored on the same questions. "Before" is commit 74e6943.
+The rebuild made every answer come from one patient's note, brought back the short sections the index had been dropping, and tightened the faithfulness check. Both versions were scored on the same questions. "Before" is commit 31b1372.
 
 | Question set | What is measured | Local agent, before | Local agent, now | Public app (Gemini), before | Public app (Gemini), now |
 |---|---|---|---|---|---|
@@ -35,11 +35,30 @@ How to read this:
 
 - **The third set is the fairest, but not untouched.** The first two holdouts were read while fixing bugs, so their "now" scores are too kind. In the third set, five questions were used as safety tests during the rebuild. The other 35 don't appear in its tests, though three (q209, q210 and q216) are worded much like questions that do. All 40 were written by the same project, about the same ten made-up notes, and approved in bulk.
 - **Don't read the third set's jump as a fair measure of improvement.** I wrote it to cover known gaps, such as sections the index had never held, questions that name no patient, and patients who don't exist. The old version was bound to do badly on those. The "now" scores are the useful ones.
-- **The two versions differ in more than my code.** The old public version asked for `gemini-flash-lite-latest` and the new one uses `gemini-3.5-flash-lite`, so part of the change may come from the model. The "now" scores are for commit `e9e44ad` (the result files call it `ce1981e`, its ID before I edited the commit messages). Later work on the site changed the highlighting and one rule for recognising dose questions, and the set wasn't scored again.
+- **The two versions differ in more than my code.** The old public version asked for `gemini-flash-lite-latest` and the new one uses `gemini-3.5-flash-lite`, so part of the change may come from the model. The "now" scores are for commit `17f7a9b`. The result files call it `ce1981e`; [this table](../evals/results/README.md) matches old commit IDs to new ones. Later work changed the highlighting, one rule for recognising dose questions, and how shorthand and brand names are read. The set wasn't scored again.
 - **The local agent is much weaker than the Gemini version.** On new questions it gets fewer than half right (43%, 26% to 63%). It asks and refuses reliably, but the small model often picks the wrong list or gives up on a plain fact. On its own tuning questions it scores 63 of 71 (89%), which shows how much tuning questions flatter.
 - One first-holdout question is left out of the Gemini column because the service returned an error.
 
 Everything below this point up to "Faithfulness check" describes the first round of changes in September 2026 and is kept as the record of how they were chosen.
+
+## Medical shorthand and everyday words
+
+The assistant should work for a nurse who types "Any AC on board?" and for a relative who asks "Are they on a blood thinner?". I wrote 20 facts as pairs, one in each style (`evals/golden/practice_two_readers.jsonl`), and ran them on the public version with that patient's folder open.
+
+| | Before | After |
+|---|---|---|
+| Medical shorthand | 18 of 20 | 20 of 20 |
+| Everyday words | 18 of 19 (one skipped, the service was busy) | 20 of 20 |
+
+**This is practice, not evidence.** I wrote the questions, found the faults with them, fixed those faults and asked them again. They show that the fixes work, not how well the assistant does on new questions. Gemini's answers also vary: in a run between these two, one question that no fix touched failed once and passed the next time.
+
+What was wrong: "D/c dose of Lasix?" was refused as dosing advice, "Any AC on board?" was told the note doesn't say, and "long-term blood sugar" wasn't recognised as the A1c test. The question is now spelled out in the chart's own words before the search (`spell_out` in `core/questions.py`), including brand names. Shorthand with several meanings, such as PT, is left alone, and "AC" is only read as a blood thinner when the words around it say so. General dosing questions are still turned away.
+
+Answers stay as written. Under them, "In plain words" explains terms from a fixed list (`static/js/plain.js`). The abbreviations follow the [NHS](https://www.nhs.uk/nhs-app/help/abbreviations-commonly-found-in-medical-records) and [MedlinePlus](https://medlineplus.gov/appendixb.html) lists. I wrote the other meanings, and nobody medical has checked them.
+
+## A test by outside writers (not done yet)
+
+Every question so far was written by this project. [The plan](../evals/independent/PLAN.md) for a test written by medical staff and by people with no medical training is fixed and committed, with a pack to send them. No outside questions exist yet, so there is no result to report.
 
 ## September results (first holdout)
 
@@ -186,7 +205,7 @@ These runs call retrieval and generation directly, so routing, the faithfulness 
 ## Limitations
 
 - The demo corpus is 10 fabricated notes, and each holdout has 40 questions, so every interval is wide.
-- One person (me) wrote the questions and approved them in bulk.
+- One person (me) wrote the questions and approved them in bulk. The test by outside writers hasn't been done.
 - The faithfulness check is measured on deliberately broken answers only. It has not been compared with human labels.
 - Answer correctness still rests on keyword assertions, which reject some correct paraphrases.
 - The real notes come from one institution, Beth Israel Deaconess Medical Center. Real dataset numbers are aggregates only, and reproducing them needs credentialed PhysioNet access.

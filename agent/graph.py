@@ -32,7 +32,7 @@ from core.drugs import first_drug
 from core.extractive import decompose, hybrid_answer, quoted_answer
 from core.generation import generate_answer, is_answerable
 from core.notes import NoteDirectory
-from core.questions import asks_about_drug_label, without_missing_tests
+from core.questions import spell_out, asks_about_drug_label, without_missing_tests
 from core.retrieval import retrieve_chunks, score_notes
 import config
 
@@ -328,7 +328,7 @@ def run_turn(question: str, thread_id: str, note_id: str | None = None, confirme
     """One turn of a conversation. A reply such as "the 68 year old with
     pneumonia" to "which patient?" finishes the question that was waiting."""
     session = _session(thread_id)
-    asked = question
+    asked = question = spell_out(question)
     if session.unanswered and not _QUESTION_START.match(question.strip()) and '?' not in question:
         reply = re.sub(r'^\s*(?:for|about)\s+', '', question).strip(' .')
         if not re.search(r'\bpatient\b|\byears?[\s-]old\b|\d{6,}', reply, re.IGNORECASE):

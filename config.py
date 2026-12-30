@@ -117,7 +117,7 @@ MAX_SESSIONS = int(os.getenv('MAX_SESSIONS', 500))
 # --- Public demo ---
 # Questions one address may ask per window, per running instance. This is a
 # backstop: Vercel can run several instances, so the real limit is a Vercel
-# firewall rule (see README, Public deployment).
+# firewall rule (see docs/deployment.md).
 PUBLIC_RATE_LIMIT = int(os.getenv('PUBLIC_RATE_LIMIT', 20))
 PUBLIC_RATE_WINDOW_SECONDS = int(os.getenv('PUBLIC_RATE_WINDOW_SECONDS', 600))
 # Time for one public answer, inside vercel.json's 30 second maxDuration.

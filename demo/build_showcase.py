@@ -111,7 +111,7 @@ def answers(view):
 
 def results():
     """The third question set, answered once by the public version and once by
-    the version before it (commit 74e6943)."""
+    the version before it (commit 31b1372)."""
     with open('evals/golden/demo_holdout3.jsonl', encoding='utf-8') as f:
         questions = {q['id']: q for q in map(json.loads, f)}
     with open(OLD_RESULTS, encoding='utf-8') as f:

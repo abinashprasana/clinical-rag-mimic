@@ -63,3 +63,6 @@ evals/runs/
 # What the landing page shows (demo/build_showcase.py): fabricated notes and
 # aggregate results only.
 !static/data/*.json
+
+# The empty form for outside question writers. Filled forms stay out.
+!evals/independent/pack/form.csv

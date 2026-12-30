@@ -438,6 +438,20 @@
         return box;
     }
 
+    // For readers who don't use these words at work. The answer itself stays as written.
+    function plainly(text) {
+        const words = plainWords(text);
+        if (!words.length) return [];
+        const box = make("dl", "plain");
+        box.append(make("dt", "plain__head", "In plain words"));
+        words.forEach(([word, means]) => {
+            const line = make("dd");
+            line.append(make("b", null, word), `: ${means}`);
+            box.append(line);
+        });
+        return [box];
+    }
+
     function chooser(answer, question) {
         const listed = answer.choices.length ? answer.choices : [...folders.keys()];
         const ids = answer.askedIn && !listed.includes(answer.askedIn) ? [...listed, answer.askedIn] : listed;
@@ -500,7 +514,7 @@
                 box.append(make("p", "sheet__section", part.name), make("p", "note", part.text));
                 reply.append(box);
             });
-            reply.append(sourceLink(answer, answer.quoted));
+            reply.append(...plainly(answer.quoted.map((index) => sectionOf(answer, index).text).join(" ")), sourceLink(answer, answer.quoted));
             return `${head} The closest part of the note is shown.`;
         }
         if (answer.kind === "missing") {
@@ -510,7 +524,7 @@
             return "That isn't in this folder.";
         }
         sentences(answer, text);
-        reply.append(text);
+        reply.append(text, ...plainly(answer.text));
         const found = answer.evidence.flatMap((e) => e.marks.length ? e.marks.map((m) => m.chunk_idx) : e.passage === null ? [] : [e.passage]);
         if (found.length) reply.append(sourceLink(answer, found));
         if (answer.kind === "answer" && answer.citations.length) reply.append(checkDetails(answer));

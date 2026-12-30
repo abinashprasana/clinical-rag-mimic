@@ -5,7 +5,7 @@ import pytest
 from core.drugs import find_drugs, ingredients
 from core.notes import NoteDirectory
 from core.extractive import admission_medications, hospital_course_first
-from core.questions import asks_about_drug_label, missing_test
+from core.questions import asks_about_drug_label, missing_test, spell_out
 from core.rate_limit import RateLimiter
 from core.short_sections import load, save
 
@@ -31,6 +31,34 @@ def test_drug_names():
 ])
 def test_label_questions_and_recorded_doses(question, label):
     assert asks_about_drug_label(question) is label
+
+
+@pytest.mark.parametrize('typed, read', [
+    ('D/c dose of Lasix?', 'discharge dose of Lasix (furosemide)?'),
+    ('Is she on Eliquis?', 'Is she on Eliquis (apixaban)?'),
+    ('Any AC on board?', 'Any anticoagulation on board?'),
+    ('68yo w/ PNA, d/c meds?', '68 year old with pneumonia, discharge medications?'),
+    ("Why was Lasix d/c'd?", 'Why was Lasix (furosemide) stopped?'),
+    ("When was the pt d/c'd?", 'When was the patient discharged?'),
+    ('What was their long-term blood sugar?', 'What was their long-term blood sugar (hemoglobin A1c)?'),
+])
+def test_shorthand_and_everyday_names(typed, read):
+    assert spell_out(typed) == read
+    assert spell_out(read) == read
+
+
+@pytest.mark.parametrize('typed', [
+    'Take insulin AC meals', 'Is the AC joint tender?', 'Insulin AC?', 'PT started on day 1?', 'D/c furosemide?',
+    'What medications did the patient go home on?', 'Did the MS get worse?',
+])
+def test_shorthand_with_several_meanings_is_left_alone(typed):
+    assert spell_out(typed) == typed
+
+
+def test_shorthand_never_turns_advice_into_a_record():
+    assert not asks_about_drug_label(spell_out('D/c dose of Lasix?'))
+    for question in ('What dose of Lasix should I give at d/c?', 'Usual dose of Lasix?', 'Max dose of abx?'):
+        assert asks_about_drug_label(spell_out(question))
 
 
 def test_named_test_missing_from_the_note():

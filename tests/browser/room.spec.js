@@ -377,3 +377,16 @@ test("the section strip names the section of the marked line", async ({ page }) 
   await ask(page, "What is the discharge diagnosis?");
   await expect(page.locator(".jump a[aria-current]")).toHaveText("Discharge Diagnosis");
 });
+
+test("hard words are explained under the answer, which stays as written", async ({ page }) => {
+  await enter(page);
+  const reply = await ask(page, DOSE);
+  await expect(reply.locator(".reply__text")).toContainText("60 mg PO daily");
+  await expect(reply.locator(".plain")).toHaveText(/In plain words\s*PO: by mouth/);
+  expect((await new AxeBuilder({ page }).include(".reply").analyze()).violations).toEqual([]);
+  const words = (text) => page.evaluate((t) => plainWords(t), text);
+  expect(await words("Apixaban 5 mg PO BID, PO again")).toEqual([["PO", "by mouth"], ["BID", "twice a day"]]);
+  expect(await words("Congestive heart failure and atrial fibrillation")).toHaveLength(2);
+  expect(await words("They work as a landscaper. The po box is for post.")).toEqual([]);
+  expect(await words("constructor of the hospital")).toEqual([]);
+});

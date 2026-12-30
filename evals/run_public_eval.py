@@ -56,12 +56,14 @@ def routed_correctly(behavior, result):
 def run(questions, corpus, runner, pause, max_fallbacks, sleep=time.sleep):
     records, fallbacks_in_row = [], 0
     for q in questions:
-        result = runner(q['question'])
+        scope = q.get('scope_note_id')   # asked with that folder open
+        result = runner(q['question'], note_id=scope) if scope else runner(q['question'])
         gemini = via_gemini(result)
         answer = result.get('final_answer') or ''
         keys = [corpus.keys[c['chunk_idx']] for c in result.get('citations', [])]
         record = {'id': q['id'], 'category': q['category'], 'behavior': q['expected_behavior'],
-                  'gemini': gemini, 'route': result.get('route'), 'answer': answer}
+                  'gemini': gemini, 'route': result.get('route'), 'answer': answer,
+                  **({'style': q['style']} if 'style' in q else {})}
         if q['expected_behavior'] == 'answer':
             gold = {(str(r['note_id']), r['section']) for r in q['relevant']}
             metrics = query_metrics(keys, gold)
@@ -91,6 +93,8 @@ def summarise(records):
     answer = [r for r in scored if r['behavior'] == 'answer']
     refuse = [r for r in scored if r['behavior'] == 'refuse']
 
+    styles = sorted({r['style'] for r in records if 'style' in r})
+
     def rate(rows):
         k, n = sum(r['correct'] for r in rows), len(rows)
         p, low, high = wilson_ci(k, n)
@@ -112,6 +116,7 @@ def summarise(records):
         'answer_correctness': rate(answer),
         'refusal_accuracy': rate(refuse),
         'routing_accuracy': rate(routing),
+        **({'by_style': {s: rate([r for r in scored if r.get('style') == s]) for s in styles}} if styles else {}),
     }
 
 
@@ -152,6 +157,7 @@ def main(argv=None):
         ['answer correctness', pct(summary['answer_correctness'])],
         ['refusal accuracy', pct(summary['refusal_accuracy'])],
         ['routing (drug label or clarify)', pct(summary['routing_accuracy'])],
+        *[[f'asked in {style} words', pct(row)] for style, row in summary.get('by_style', {}).items()],
     ]))
     if len(records) < len(questions):
         print(f'Stopped after {len(records)} of {len(questions)} questions: '

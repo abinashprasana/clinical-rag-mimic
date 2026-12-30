@@ -44,7 +44,8 @@ FIELDS = {
 }
 # scope_note_id: the admission (hadm_id) a question is about, so a note
 # scoped run answers it from that note only. Optional.
-OPTIONAL_FIELDS = {'scope_note_id': str}
+# style: who would ask it this way, 'clinical' or 'everyday'. Optional.
+OPTIONAL_FIELDS = {'scope_note_id': str, 'style': str}
 _ID_RE = re.compile(r'^q\d{3}$')
 _DASHES = dict.fromkeys(map(ord, '‐‑‒–—―−'), '-')
 
